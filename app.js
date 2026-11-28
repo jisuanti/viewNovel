@@ -2,6 +2,13 @@
 const SUPABASE_URL = 'https://opzllintslozjchwjcjn.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9wemxsaW50c2xvempjaHdqY2puIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjQxNzksImV4cCI6MjEwOTA0MDE3OX0.jrPeGJqWj2oN4hiqjNoSfEsY-U2g06SSEOwmdK6PbAg';
 
+// ===== 人机验证（Cloudflare Turnstile）=====
+// 填入你在 Cloudflare 申请的 Sitekey 后即启用人机验证。留空 = 不启用，登录注册保持原样。
+// 务必同时在 Supabase 控制台：Authentication → Bot and Abuse Protection → 开启 CAPTCHA，
+// 提供商选 Turnstile，并填入 Secret Key，否则前端 token 不会被服务端校验。
+// 申请地址：https://dash.cloudflare.com/?to=/:account/turnstile
+const TURNSTILE_SITEKEY = '';
+
 const DEFAULT_AVATAR = 'https://ui-avatars.com/api/?name=User&background=333&color=fff&size=128';
 const IMG_HOST_HINT = 'https://img.remit.ee/image-to-url';
 
@@ -589,7 +596,50 @@ async function checkSession() {
     }
 }
 
-function openAuthModal() { const el = document.getElementById('auth-overlay'); if(el) el.classList.add('active'); }
+// ===== Turnstile 人机验证辅助 =====
+let _turnstileLoadedPromise = null;
+function loadTurnstile() {
+    if (_turnstileLoadedPromise) return _turnstileLoadedPromise;
+    _turnstileLoadedPromise = new Promise((resolve) => {
+        if (window.turnstile) return resolve(window.turnstile);
+        const s = document.createElement('script');
+        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        s.async = true; s.defer = true;
+        s.onload = () => resolve(window.turnstile);
+        s.onerror = () => { _turnstileLoadedPromise = null; resolve(null); };
+        document.head.appendChild(s);
+    });
+    return _turnstileLoadedPromise;
+}
+
+async function renderTurnstileWidget() {
+    if (!TURNSTILE_SITEKEY) return;
+    const container = document.getElementById('turnstile-widget');
+    if (!container) return;
+    container.style.display = 'flex';
+    container.innerHTML = '';
+    const ts = await loadTurnstile();
+    if (!ts || !ts.render) { showToast('❌ 人机验证加载失败，请检查网络后重试'); return; }
+    window._captchaToken = '';
+    try {
+        ts.render('#turnstile-widget', {
+            sitekey: TURNSTILE_SITEKEY,
+            theme: 'dark',
+            callback: (token) => { window._captchaToken = token || ''; },
+            'expired-callback': () => { window._captchaToken = ''; },
+            'error-callback': () => { window._captchaToken = ''; }
+        });
+    } catch (e) { /* 重复渲染忽略 */ }
+}
+
+function openAuthModal() {
+    const el = document.getElementById('auth-overlay');
+    if (el) el.classList.add('active');
+    if (TURNSTILE_SITEKEY) {
+        window._captchaToken = '';
+        setTimeout(renderTurnstileWidget, 60); // 等弹窗显示后再渲染，避免容器尺寸为 0
+    }
+}
 
 async function handleAuth(type) {
     if(!supabaseClient) return showToast("云端未连接");
@@ -599,10 +649,17 @@ async function handleAuth(type) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast("❌ 邮箱格式不正确");
     if (password.length < 6) return showToast("❌ 密码至少需要 6 位");
 
+    let captchaToken = '';
+    if (TURNSTILE_SITEKEY) {
+        captchaToken = (window._captchaToken || '') || (window.turnstile ? window.turnstile.getResponse() : '');
+        if (!captchaToken) { showToast('🤖 请先完成人机验证'); return; }
+    }
+    const authOptions = TURNSTILE_SITEKEY ? { captchaToken } : {};
+
     try {
         let res = type === 'login'
-            ? await supabaseClient.auth.signInWithPassword({ email, password })
-            : await supabaseClient.auth.signUp({ email, password });
+            ? await supabaseClient.auth.signInWithPassword({ email, password, options: authOptions })
+            : await supabaseClient.auth.signUp({ email, password, options: authOptions });
         if (res.error) throw res.error;
 
         if (type === 'signup' && res.data && !res.data.session) {
@@ -627,7 +684,13 @@ async function handleAuth(type) {
         else if (msg.includes('Invalid login credentials')) showToast("❌ 邮箱或密码错误，或账号尚未注册");
         else if (msg.includes('Email not confirmed')) showToast("❌ 邮箱尚未验证，请先到邮箱点击验证链接");
         else if (msg.includes('already registered') || msg.includes('User already registered')) showToast("❌ 该邮箱已注册，请直接登录");
+        else if (/captcha/i.test(msg)) showToast('🤖 人机验证失败，请重试');
         else showToast("❌ 操作失败：" + msg);
+    } finally {
+        if (TURNSTILE_SITEKEY && window.turnstile) {
+            try { window.turnstile.reset(); } catch (err) {}
+            window._captchaToken = '';
+        }
     }
 }
 
