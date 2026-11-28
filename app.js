@@ -7,7 +7,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 // 务必同时在 Supabase 控制台：Authentication → Bot and Abuse Protection → 开启 CAPTCHA，
 // 提供商选 Turnstile，并填入 Secret Key，否则前端 token 不会被服务端校验。
 // 申请地址：https://dash.cloudflare.com/?to=/:account/turnstile
-const TURNSTILE_SITEKEY = '';
+const TURNSTILE_SITEKEY = '0x4AAAAAAGW2-99c_2iv7mnb';
 
 const DEFAULT_AVATAR = 'https://ui-avatars.com/api/?name=User&background=333&color=fff&size=128';
 const IMG_HOST_HINT = 'https://img.remit.ee/image-to-url';
