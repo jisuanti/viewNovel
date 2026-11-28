@@ -11,10 +11,11 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
 /* ================= 按钮与通用组件 ================= */
 .glass-btn { 
     background: rgba(255, 255, 255, 0.8); border: 1px solid #ddd; color: #333 !important; 
-    padding: 8px 20px; border-radius: 30px; cursor: pointer; transition: 0.3s; backdrop-filter: blur(10px); font-size: 0.95rem; 
+    padding: 8px 20px; border-radius: 30px; cursor: pointer; transition: transform 0.15s ease, background 0.25s ease, box-shadow 0.25s ease; backdrop-filter: blur(10px); font-size: 0.95rem; 
 }
-.dark-theme .glass-btn { color: #fff !important; background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); }
-.glass-btn:hover { background: rgba(200, 200, 200, 0.3); }
+.dark-theme .glass-btn { color: #fff !important; background: rgba(255,255,255,0.15); border-color: rgba(255,255,255,0.3); box-shadow: inset 0 1px 0 rgba(255,255,255,0.15); }
+.glass-btn:hover { background: rgba(200, 200, 200, 0.35); box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
+.glass-btn:active { transform: scale(0.95); }
 .glass-btn.primary { background: #fff; color: #000 !important; border: none; font-weight: bold; }
 
 .btn-gold { background: #c0a062; color: #fff !important; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 0.95rem; font-weight: bold; transition: 0.2s; }
@@ -131,10 +132,74 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
 
 /* ================= 播放器 ================= */
 #view-player { position: fixed; top: 0; left: 0; background: #000; width: 100vw; height: 100vh; overflow: hidden; z-index: 9999; }
-/* 背景与立绘的过渡动画 */
-#bg-layer, #figure-layer-left, #figure-layer-center, #figure-layer-right {
-    transition: opacity 0.4s ease-in-out;
+/* 背景淡入淡出 */
+#bg-layer { transition: opacity 0.5s ease; }
+
+/* ================= 立绘基础定位 ================= */
+#figure-layer-left, #figure-layer-center, #figure-layer-right {
+    transition: opacity 0.45s ease;
+    will-change: transform, opacity;
+    transform-origin: center bottom;
 }
+
+/* ================= Galgame 立绘动作动画 =================
+   所有关键帧都保留 translateX(-50%)，避免破坏立绘的水平居中定位 */
+@keyframes figFade {
+    from { opacity: 0; transform: translateX(-50%) translateY(30px) scale(0.96); }
+    to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+@keyframes figZoomIn {
+    0%   { opacity: 0; transform: translateX(-50%) scale(0.5); }
+    60%  { opacity: 1; transform: translateX(-50%) scale(1.06); }
+    100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+@keyframes figZoomOut {
+    0%   { opacity: 0; transform: translateX(-50%) scale(1.5); }
+    100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+@keyframes figSlideLeft {
+    0%   { opacity: 0; transform: translateX(-130%) scale(0.95); }
+    100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+@keyframes figSlideRight {
+    0%   { opacity: 0; transform: translateX(30%) scale(0.95); }
+    100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
+@keyframes figShake {
+    0%, 100% { transform: translateX(-50%) rotate(0); }
+    15% { transform: translateX(calc(-50% - 14px)) rotate(-2.5deg); }
+    30% { transform: translateX(calc(-50% + 12px)) rotate(2deg); }
+    45% { transform: translateX(calc(-50% - 9px)) rotate(-1deg); }
+    60% { transform: translateX(calc(-50% + 6px)); }
+    75% { transform: translateX(calc(-50% - 3px)); }
+}
+@keyframes figBounce {
+    0%   { opacity: 0; transform: translateX(-50%) scale(0.4); }
+    55%  { opacity: 1; transform: translateX(-50%) scale(1.12); }
+    72%  { transform: translateX(-50%) scale(0.95); }
+    88%  { transform: translateX(-50%) scale(1.03); }
+    100% { transform: translateX(-50%) scale(1); }
+}
+@keyframes figEmphasis {
+    0%, 100% { transform: translateX(-50%) scale(1); }
+    30% { transform: translateX(-50%) scale(1.24); }
+    50% { transform: translateX(-50%) scale(0.95); }
+    70% { transform: translateX(-50%) scale(1.08); }
+}
+@keyframes figFloat {
+    0%, 100% { transform: translateX(-50%) translateY(0) scale(1); }
+    50%      { transform: translateX(-50%) translateY(-14px) scale(1.015); }
+}
+
+.fig-anim-fade        { animation: figFade 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fig-anim-zoom-in     { animation: figZoomIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fig-anim-zoom-out    { animation: figZoomOut 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fig-anim-slide-left  { animation: figSlideLeft 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fig-anim-slide-right { animation: figSlideRight 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fig-anim-shake       { animation: figShake 0.6s ease-in-out both; }
+.fig-anim-bounce      { animation: figBounce 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.fig-anim-emphasis    { animation: figEmphasis 0.7s ease-in-out both; }
+.fig-anim-float       { animation: figFloat 3.2s ease-in-out infinite; }
 #bg-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-size: cover; background-position: center; background-color: #000; z-index: 1; }
 #bg-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.2); z-index: 2; }
 #player-top-bar { position: absolute; top: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; z-index: 100; opacity: 0.8; transition: opacity 0.3s; flex-wrap: wrap; gap: 8px; }
@@ -164,48 +229,102 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
 #history-panel { position: absolute; top: 0; right: -100%; width: 100%; max-width: 400px; height: 100vh; background: rgba(10, 10, 15, 0.95); backdrop-filter: blur(20px); z-index: 200; transition: right 0.4s; padding: 40px 30px; overflow-y: auto; }
 #history-panel.open { right: 0; }
 
-/* ================= 弹窗与 Toast 动画 ================= */
+/* ================= 弹窗与 Toast（iOS 液态玻璃 Liquid Glass） ================= */
 .modal-overlay { 
     position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; 
-    background: rgba(0,0,0,0.6); backdrop-filter: blur(8px); 
+    background: rgba(0, 0, 0, 0.42); 
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(14px) saturate(160%); 
     display: flex; justify-content: center; align-items: center; 
     z-index: 99999; padding: 20px;
     opacity: 0; visibility: hidden;
-    transition: opacity 0.3s ease, visibility 0.3s ease;
+    transition: opacity 0.35s ease, visibility 0.35s ease;
 }
 .modal-overlay.active { 
     opacity: 1; visibility: visible; display: flex !important; 
 }
 
-/* 弹窗缩放动画 */
+/* 液态玻璃面板：半透明底 + 强模糊饱和 + 边缘高光折射 + 柔和投影 */
 .glass-modal-box, .glass-confirm-box {
-    transform: scale(0.9) translateY(20px);
-    transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    position: relative;
+    background: rgba(28, 28, 40, 0.55);
+    -webkit-backdrop-filter: blur(42px) saturate(200%);
+    backdrop-filter: blur(42px) saturate(200%);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-top-color: rgba(255, 255, 255, 0.42);
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+    border-radius: 28px;
+    color: #fff;
+    box-shadow: 
+        0 30px 60px -15px rgba(0, 0, 0, 0.72),
+        0 10px 25px -8px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+}
+/* 顶部高光折射层 —— 液态玻璃的"高光弧"关键 */
+.glass-modal-box::before, .glass-confirm-box::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 55%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0) 100%);
+    border-top-left-radius: 28px; border-top-right-radius: 28px;
+    pointer-events: none; z-index: 0;
+}
+.glass-modal-box > *, .glass-confirm-box > * { position: relative; z-index: 1; }
+
+/* 弹窗弹性入场（回弹曲线更像 iOS） */
+.glass-modal-box, .glass-confirm-box {
+    transform: scale(0.82) translateY(28px);
+    opacity: 0;
+    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
 }
 .modal-overlay.active .glass-modal-box,
 .modal-overlay.active .glass-confirm-box {
     transform: scale(1) translateY(0);
+    opacity: 1;
 }
 
 .glass-modal-box { 
-    background: rgba(30, 30, 35, 0.98); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 20px; 
-    padding: 25px; width: 100%; max-width: 600px; color: #fff; 
+    padding: 28px; width: 100%; max-width: 600px; 
     display: flex; flex-direction: column; max-height: 90vh;
 }
-.glass-modal-box h2 { flex-shrink: 0; margin-bottom: 15px; }
-#modal-content { flex: 1; overflow-y: auto; padding-right: 5px; margin-bottom: 15px; min-height: 0; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 15px; flex-shrink: 0; padding-top: 15px; border-top: 1px solid #444; margin-top: auto; }
+.glass-modal-box h2 { flex-shrink: 0; margin-bottom: 15px; font-weight: 600; letter-spacing: 0.3px; }
+#modal-content { flex: 1; overflow-y: auto; padding-right: 6px; margin-bottom: 15px; min-height: 0; }
+#modal-content::-webkit-scrollbar { width: 6px; }
+#modal-content::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 12px; flex-shrink: 0; padding-top: 16px; border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: auto; }
 .modal-actions button { min-width: 100px; }
 
-.glass-modal-box input, .glass-modal-box textarea, .glass-modal-box select { background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.2); color: #fff; }
+.glass-modal-box input, .glass-modal-box textarea, .glass-modal-box select { 
+    background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.12); color: #fff; 
+    border-radius: 12px; transition: border-color 0.25s, box-shadow 0.25s, background 0.25s;
+}
+.glass-modal-box input:focus, .glass-modal-box textarea:focus, .glass-modal-box select:focus {
+    border-color: rgba(192, 160, 98, 0.85);
+    background: rgba(0, 0, 0, 0.38);
+    box-shadow: 0 0 0 4px rgba(192, 160, 98, 0.18);
+    outline: none;
+}
 
-.glass-confirm-box { background: rgba(30, 30, 35, 0.98); border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 20px; padding: 25px; width: 100%; max-width: 420px; color: #fff; text-align: center; display: flex; flex-direction: column; max-height: 85vh; }
-.glass-confirm-box p { white-space: pre-wrap; line-height: 1.6; color: #ddd; margin: 10px 0; }
-.confirm-actions { display: flex; gap: 15px; justify-content: center; flex-shrink: 0; margin-top: 15px; flex-wrap: wrap;}
-.confirm-actions .glass-btn, .confirm-actions .btn-gold { flex: 1; padding: 12px 0; border-radius: 12px; min-width: 90px; }
-.confirm-actions .danger { color: #ff453a; border-color: #ff453a; }
+.glass-confirm-box { padding: 28px; width: 100%; max-width: 420px; text-align: center; display: flex; flex-direction: column; max-height: 85vh; }
+.glass-confirm-box p { white-space: pre-wrap; line-height: 1.6; color: #e0e0e6; margin: 10px 0; }
+.confirm-actions { display: flex; gap: 12px; justify-content: center; flex-shrink: 0; margin-top: 15px; flex-wrap: wrap; }
+.confirm-actions .glass-btn, .confirm-actions .btn-gold { flex: 1; padding: 12px 0; border-radius: 14px; min-width: 90px; }
+.confirm-actions .danger { color: #ff453a; border-color: rgba(255, 69, 58, 0.6); }
 
-.glass-toast { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: rgba(30, 30, 35, 0.95); border-radius: 30px; padding: 12px 24px; color: #fff; z-index: 100000; opacity: 0; transition: all 0.3s; pointer-events: none; box-shadow: 0 5px 15px rgba(0,0,0,0.3); border: 1px solid #444; max-width: 90vw; text-align: center;}
+/* 液态玻璃 Toast */
+.glass-toast { 
+    position: fixed; top: 70px; left: 50%; transform: translateX(-50%) translateY(-10px); 
+    background: rgba(28, 28, 40, 0.6); 
+    -webkit-backdrop-filter: blur(30px) saturate(200%);
+    backdrop-filter: blur(30px) saturate(200%);
+    border: 1px solid rgba(255, 255, 255, 0.2); border-top-color: rgba(255, 255, 255, 0.42);
+    border-radius: 999px; padding: 12px 24px; color: #fff; z-index: 100000; 
+    opacity: 0; transition: opacity 0.3s, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); 
+    pointer-events: none; 
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.22); 
+    max-width: 90vw; text-align: center;
+}
 .glass-toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 
 /* ================= 章节结局 ================= */
@@ -327,3 +446,5 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
     #view-node-editor > header.light-nav button { font-size: 0.75rem !important; padding: 6px 10px !important; }
     #node-editor-title { font-size: 0.85rem !important; }
 }
+/* 节点内容区域自适应防溢出 */
+.graph-node-body { max-height: 150px; overflow-y: auto; }

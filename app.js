@@ -240,6 +240,60 @@ function _startNewBgm(url) {
     }, 30);
 }
 
+// ================= 音效（SFX）管理 =================
+function stopSfx() {
+    const audio = document.getElementById('sfx-player');
+    if (!audio) return;
+    try { audio.pause(); audio.currentTime = 0; } catch (e) {}
+    audio.src = '';
+}
+function playSfx(url, vol, loop) {
+    const audio = document.getElementById('sfx-player');
+    if (!audio || !url) return;
+    audio.loop = !!loop;
+    audio.volume = (typeof vol === 'number' && !isNaN(vol)) ? Math.max(0, Math.min(1, vol)) : 1;
+    audio.src = url;
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+}
+// 上传音频资源（登录→云端 storage；未登录→base64）。仅供音效节点使用，不改动原有 BGM 逻辑。
+async function _uploadAudioAsset(file) {
+    if (supabaseClient && currentUser) {
+        const rawName = file.name;
+        const ext = rawName.substring(rawName.lastIndexOf('.'));
+        const baseName = rawName.substring(0, rawName.lastIndexOf('.'));
+        const safeBase = baseName.replace(/[^a-zA-Z0-9_\-]/g, '_');
+        const safeFileName = safeBase + ext;
+        showToast("上传中...");
+        const { data, error } = await supabaseClient.storage.from('audio').upload(`sfx_${Date.now()}_${safeFileName}`, file);
+        if (error) throw error;
+        return supabaseClient.storage.from('audio').getPublicUrl(data.path).data.publicUrl;
+    } else {
+        const base64 = await new Promise((resolve, reject) => {
+            const r = new FileReader(); r.onload = ev => resolve(ev.target.result); r.onerror = reject; r.readAsDataURL(file);
+        });
+        if (base64.length > 3 * 1024 * 1024) throw new Error('文件过大（>3MB），请登录后上传或填写音频 URL');
+        return base64;
+    }
+}
+
+// ================= 立绘动画工具（Galgame 风格动作） =================
+const FIGURE_ANIM_CLASSES = ['fig-anim-fade','fig-anim-zoom-in','fig-anim-zoom-out','fig-anim-slide-left','fig-anim-slide-right','fig-anim-shake','fig-anim-bounce','fig-anim-emphasis','fig-anim-float'];
+function _applyFigureAnim(el, anim) {
+    if (!el) return;
+    el.classList.remove.apply(el.classList, FIGURE_ANIM_CLASSES);
+    el.style.opacity = 1;
+    if (!anim || anim === 'none') return;
+    const cls = 'fig-anim-' + anim;
+    void el.offsetWidth; // 强制重排以重启动画
+    el.classList.add(cls);
+    if (anim !== 'float') {
+        const onEnd = () => { el.removeEventListener('animationend', onEnd); el.classList.remove(cls); };
+        el.addEventListener('animationend', onEnd);
+        setTimeout(() => el.classList.remove(cls), 1200); // 兜底，防止动画未触发时残留
+    }
+}
+
 // ================= 通知系统 =================
 function _notifKey() { return 'vn_notifications_' + (currentUser ? currentUser.id : 'guest'); }
 function loadNotifications() {
@@ -855,9 +909,10 @@ function router() {
 
     const parts = hash.split('/');
     
-    // 只要不是播放器页面，强制停止BGM
+    // 只要不是播放器页面，强制停止 BGM 与音效
     if (parts[0] !== '#play') {
         stopBgmForce();
+        stopSfx();
     }
 
     document.querySelectorAll('.view').forEach(v => { v.classList.remove('active'); v.style.display = 'none'; });
@@ -1505,6 +1560,7 @@ function renderNodeEditor() {
             content = action === 'hide' ? `🧍 隐藏立绘(${posText})` : `🧍 显示立绘(${posText}): ${node.img ? '已设置' : '未设置'}`;
         }
         else if (node.type === 'bgm') content = node.bgm ? (node.bgm.startsWith('http') ? `🔗 BGM: 云端` : `🎵 BGM: 本地`) : `🔇 BGM: 停止`;
+        else if (node.type === 'sfx') content = node.stop ? `🔇 音效: 停止` : (node.sfx ? `🔊 音效: 已设置` : `🔊 音效: 未设置`);
         else if (node.type === 'illustration') content = `🖼️ 背景: ${node.hide ? '清空' : (node.img ? '已设置' : '未设置')}`;
         else if (node.type === 'branch') {
             content = `<div style="color:#c0a062; font-weight:bold;">🔀 分支 (${node.options.length}项)：</div><div style="font-size:0.8rem; margin-top:5px;">`;
@@ -1720,7 +1776,7 @@ function addNode(type) {
         type, 
         x: (c?c.scrollLeft:0)+(c?c.offsetWidth:800)/2-110, 
         y: (c?c.scrollTop:0)+(c?c.offsetHeight:600)/2-50, 
-        text: '', name: '', bgm: '', img: '', pos: 'center', action: 'show', setVars: '' 
+        text: '', name: '', bgm: '', img: '', pos: 'center', action: 'show', setVars: '', sfx: '', vol: 1, loop: false 
     };
     if (type === 'branch') newNode.options = [{ text: '选项A' }, { text: '选项B' }];
     if (type === 'start') newNode.entryKey = '';
@@ -1806,6 +1862,21 @@ function editNode(id) {
             <div class="form-group"><label>操作动作</label><select id="e-node-figure-action" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;" onchange="document.getElementById('e-node-figure-img-area').style.display = this.value === 'show' ? 'block' : 'none';"><option value="show" ${action === 'show' ? 'selected' : ''}>显示 / 更新立绘</option><option value="hide" ${action === 'hide' ? 'selected' : ''}>隐藏 / 退场立绘</option></select></div>
             <div class="form-group"><label>目标位置</label><select id="e-node-figure-pos" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="center" ${pos === 'center' ? 'selected' : ''}>居中</option><option value="left" ${pos === 'left' ? 'selected' : ''}>左侧</option><option value="right" ${pos === 'right' ? 'selected' : ''}>右侧</option><option value="all" ${pos === 'all' ? 'selected' : ''}>全部位置</option></select></div>
             <div id="e-node-figure-img-area" style="display: ${action === 'show' ? 'block' : 'none'};">
+                <div class="form-group"><label>出场动画（Galgame 风格）</label>
+                    <select id="e-node-figure-anim" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc;">
+                        <option value="fade" ${(node.anim||'fade')==='fade'?'selected':''}>淡入上浮（默认）</option>
+                        <option value="zoom-in" ${node.anim==='zoom-in'?'selected':''}>放大进入</option>
+                        <option value="zoom-out" ${node.anim==='zoom-out'?'selected':''}>缩小进入</option>
+                        <option value="slide-left" ${node.anim==='slide-left'?'selected':''}>从左滑入</option>
+                        <option value="slide-right" ${node.anim==='slide-right'?'selected':''}>从右滑入</option>
+                        <option value="bounce" ${node.anim==='bounce'?'selected':''}>弹跳出场</option>
+                        <option value="shake" ${node.anim==='shake'?'selected':''}>震动 / 惊吓</option>
+                        <option value="emphasis" ${node.anim==='emphasis'?'selected':''}>突然放大（强调）</option>
+                        <option value="float" ${node.anim==='float'?'selected':''}>呼吸漂浮（持续）</option>
+                        <option value="none" ${node.anim==='none'?'selected':''}>无动画</option>
+                    </select>
+                    <p style="font-size:0.75rem; color:#888; margin-top:5px;">立绘出现时播放的动作；「呼吸漂浮」会持续上下浮动，适合待机状态。</p>
+                </div>
                 <div class="form-group"><label>从角色立绘中选择</label><select id="e-node-sprite-select" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="">-- 不选择（手动填 URL）--</option>${options}</select>${allSprites.length ? '' : '<p style="color:#888;font-size:0.8rem;margin-top:5px;">还没有立绘，请先到「角色管理 → 立绘」中添加</p>'}</div>
                 <div class="form-group">
                     <label>或填写图片链接</label>
@@ -1834,6 +1905,17 @@ function editNode(id) {
             <div class="form-group"><label>上传 BGM（推荐登录后上传）</label><input type="file" id="e-node-bgm-file" accept="audio/*" style="width:100%;"></div>
             <div class="form-group"><label>或填音频直链</label><input type="text" id="e-node-bgm" value="${escapeHtml(node.bgm||'')}" placeholder="https://... .mp3"></div>
             <div style="text-align:right;margin-top:10px;"><button class="text-btn" style="color:#d9534f;" onclick="document.getElementById('clear-bgm-flag').value='1'; showToast('点击确定后清空 BGM');">清空</button><input type="hidden" id="clear-bgm-flag" value="0"></div>
+        `;
+    }
+    else if (node.type === 'sfx') {
+        const volPct = Math.round((typeof node.vol === 'number' ? node.vol : 1) * 100);
+        html = `
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">💡 播放到该节点时触发音效，可与 BGM 同时播放。适合「门响、脚步、惊呼」等瞬时音效；勾选循环可做环境音。</p>
+            <div class="form-group"><label>上传音效文件</label><input type="file" id="e-node-sfx-file" accept="audio/*" style="width:100%;"></div>
+            <div class="form-group"><label>或填音频直链</label><input type="text" id="e-node-sfx" value="${escapeHtml(node.sfx||'')}" placeholder="https://... .mp3 / .wav"></div>
+            <div class="form-group"><label>音量：<span id="e-node-sfx-vol-val">${volPct}%</span></label><input type="range" id="e-node-sfx-vol" min="0" max="100" value="${volPct}" style="width:100%;" oninput="document.getElementById('e-node-sfx-vol-val').innerText=this.value+'%';"></div>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; color:#fff; margin-bottom:10px;"><input type="checkbox" id="e-node-sfx-loop" ${node.loop ? 'checked' : ''}> 循环播放</label>
+            <div style="text-align:right;margin-top:10px;"><button class="text-btn" style="color:#d9534f;" onclick="document.getElementById('clear-sfx-flag').value='1'; showToast('点击确定后停止 / 清空音效');">停止 / 清空</button><input type="hidden" id="clear-sfx-flag" value="0"></div>
         `;
     }
     else if (node.type === 'branch') {
@@ -1869,6 +1951,8 @@ function editNode(id) {
             n.action = document.getElementById('e-node-figure-action').value;
             n.pos = document.getElementById('e-node-figure-pos').value;
             if (n.action === 'show') n.img = document.getElementById('e-node-img').value;
+            const animSel = document.getElementById('e-node-figure-anim');
+            if (animSel) n.anim = animSel.value;
             delete n.hide;
         }
         else if (n.type === 'illustration') {
@@ -1930,6 +2014,31 @@ function editNode(id) {
             } else if (urlInput.value.trim()) {
                 n.bgm = urlInput.value.trim();
                 showToast("BGM 链接已保存");
+            }
+        }
+        else if (n.type === 'sfx') {
+            const clearFlag = document.getElementById('clear-sfx-flag').value === '1';
+            const fileInput = document.getElementById('e-node-sfx-file');
+            const urlInput = document.getElementById('e-node-sfx');
+            const volInput = document.getElementById('e-node-sfx-vol');
+            const loopInput = document.getElementById('e-node-sfx-loop');
+            n.vol = volInput ? parseInt(volInput.value, 10) / 100 : (typeof n.vol === 'number' ? n.vol : 1);
+            n.loop = !!(loopInput && loopInput.checked);
+            if (clearFlag) {
+                n.sfx = ''; n.stop = true;
+                showToast("已设置为停止音效");
+            } else if (fileInput && fileInput.files.length > 0) {
+                try {
+                    n.sfx = await _uploadAudioAsset(fileInput.files[0]);
+                    n.stop = false;
+                    showToast("✅ 音效已保存");
+                } catch (e) {
+                    showToast("❌ 音效保存失败：" + (e.message || e));
+                    return false;
+                }
+            } else if (urlInput && urlInput.value.trim()) {
+                n.sfx = urlInput.value.trim(); n.stop = false;
+                showToast("音效链接已保存");
             }
         }
 
@@ -2343,8 +2452,9 @@ function startPlayer(sid, cid) {
     }
 
     document.getElementById('bg-layer').style.backgroundImage = s.bg ? `url('${s.bg}')` : 'none';
-    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; } });
+    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES); } });
     stopBgmForce();
+    stopSfx();
 
     document.getElementById('choices-container').style.display = 'none';
     hist = []; updateHist();
@@ -2461,6 +2571,12 @@ function processNode() {
         nextNode(); return;
     }
 
+    if (n.type === 'sfx') {
+        if (n.stop || !n.sfx) stopSfx();
+        else playSfx(n.sfx, n.vol, n.loop);
+        nextNode(); return;
+    }
+
     if (n.type === 'illustration') {
         const bg = document.getElementById('bg-layer');
         if (n.hide) {
@@ -2492,8 +2608,8 @@ function processNode() {
                 if (n.img) {
                     targetEl.src = n.img;
                     targetEl.style.display = 'block';
-                    targetEl.style.opacity = 0;
-                    setTimeout(() => targetEl.style.opacity = 1, 50);
+                    targetEl.style.opacity = 1;
+                    _applyFigureAnim(targetEl, n.anim || 'fade');
                 } else {
                     targetEl.style.display = 'none';
                 }
@@ -2694,6 +2810,7 @@ function nextNode() {
 }
 
 function showChapterEnd(t) {
+    stopSfx();
     document.getElementById('textbox-container').style.display = 'none';
     const ov = document.getElementById('chapter-end-overlay'), c = document.getElementById('end-content-area');
     if (playChap && !window._isPreview) {
@@ -2806,6 +2923,7 @@ function goNextChapter() {
 function goHomeFromEnd() {
     document.getElementById('chapter-end-overlay').classList.remove('active');
     stopBgmForce();
+    stopSfx();
     window._isPreview = false;
     location.hash = '#workspace';
 }
@@ -2813,6 +2931,7 @@ function goHomeFromEnd() {
 function goBackFromEnd() {
     document.getElementById('chapter-end-overlay').classList.remove('active');
     stopBgmForce();
+    stopSfx();
     if (window._isPreview) {
         window._isPreview = false;
         location.hash = `#manage/${playStoryId}/node-editor/${playChap.id}`;
@@ -2824,6 +2943,7 @@ function goBackFromEnd() {
 function exitPlayer() {
     clearTimeout(autoT); clearTimeout(skipT);
     stopBgmForce();
+    stopSfx();
     document.getElementById('textbox-container').onclick = nextLine;
     saveReadProgress();
 
