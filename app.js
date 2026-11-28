@@ -2515,7 +2515,7 @@ function startPlayer(sid, cid) {
     }
 
     document.getElementById('bg-layer').style.backgroundImage = s.bg ? `url('${s.bg}')` : 'none';
-    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES); } });
+    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; delete f.dataset.figSrc; f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES); } });
     stopBgmForce();
     stopSfx();
 
@@ -2669,10 +2669,23 @@ function processNode() {
             if (pos === 'right') targetEl = fRight;
             if (targetEl) {
                 if (n.img) {
-                    targetEl.src = n.img;
-                    targetEl.style.display = 'block';
-                    targetEl.style.opacity = 1;
-                    _applyFigureAnim(targetEl, n.anim || 'fade');
+                    const anim = n.anim || 'fade';
+                    const run = () => {
+                        targetEl.style.display = 'block';
+                        targetEl.style.opacity = 1;
+                        _applyFigureAnim(targetEl, anim);
+                    };
+                    if (targetEl.dataset.figSrc === n.img && targetEl.complete && targetEl.naturalWidth) {
+                        run();
+                    } else {
+                        targetEl.dataset.figSrc = n.img;
+                        targetEl.style.display = 'block';
+                        targetEl.style.opacity = 0; // 图片加载完成前不闪现，加载后再播动画
+                        targetEl.onload = () => { targetEl.onload = null; run(); };
+                        targetEl.onerror = () => { targetEl.onerror = null; run(); };
+                        targetEl.src = n.img;
+                        if (targetEl.complete && targetEl.naturalWidth) { targetEl.onload = null; run(); }
+                    }
                 } else {
                     targetEl.style.display = 'none';
                 }
