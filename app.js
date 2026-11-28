@@ -703,6 +703,7 @@ async function handleLogout() {
     document.getElementById('profile-overlay').classList.remove('active');
     const notifBtn = document.getElementById('notif-btn');
     if (notifBtn) notifBtn.style.display = 'none';
+    if ((window.location.hash || '').startsWith('#profile')) location.hash = '#workspace';
     renderWorkspace(); await pullFromCloud();
     showToast("已退出登录");
 }
@@ -829,6 +830,8 @@ async function renderProfilePage() {
     const isMe = currentUser && targetId === currentUser.id;
     document.getElementById('btn-follow').style.display = (isMe || !currentUser) ? 'none' : 'block';
     document.getElementById('btn-edit-profile').style.display = isMe ? 'block' : 'none';
+    const profLogoutBtn = document.getElementById('btn-profile-logout');
+    if (profLogoutBtn) profLogoutBtn.style.display = isMe ? 'inline-block' : 'none';
 
     let userName = '未知用户';
     let userAvatar = DEFAULT_AVATAR;
@@ -984,11 +987,7 @@ function router() {
     const globalHeader = document.getElementById('global-header');
     if (globalHeader) globalHeader.style.display = (parts[0] === '#play') ? 'none' : 'flex';
 
-    const navBtn = document.getElementById('nav-square-btn');
-    if (navBtn) {
-        if (parts[0] === '#square') { navBtn.innerText = '返回工作台'; navBtn.onclick = () => location.hash = '#workspace'; }
-        else { navBtn.innerText = '故事广场'; navBtn.onclick = () => location.hash = '#square'; }
-    }
+    updateMainNav(parts[0]);
 
     if (parts[0] === '#workspace') { showView('view-workspace'); renderWorkspace(); }
     else if (parts[0] === '#square') { showView('view-square'); renderSquare(); }
@@ -1009,6 +1008,71 @@ function router() {
     else if (parts[0] === '#play') { showView('view-player'); startPlayer(parts[1], parts[2]); }
 }
 window.addEventListener('hashchange', router); window.addEventListener('load', initApp);
+
+// ================= 主导航：桌面顶部切换 + 移动端底部液态玻璃导航 =================
+function _positionNavIndicators() {
+    const sw = document.getElementById('nav-switch');
+    if (sw) {
+        const ind = sw.querySelector('.nav-switch-ind');
+        const active = sw.querySelector('.nav-switch-btn.active');
+        sw.classList.toggle('no-active', !active);
+        if (ind && active) {
+            ind.style.width = active.offsetWidth + 'px';
+            ind.style.transform = `translateX(${active.offsetLeft}px)`;
+        }
+    }
+    const dock = document.getElementById('bottom-dock');
+    if (dock) {
+        const ind = dock.querySelector('.dock-ind');
+        const active = dock.querySelector('.dock-item.active');
+        if (ind && active) {
+            ind.style.width = active.offsetWidth + 'px';
+            ind.style.transform = `translateX(${active.offsetLeft}px)`;
+        }
+    }
+}
+
+function updateMainNav(route) {
+    const key = (route === '#square' || route === '#workspace') ? route.slice(1) : (route === '#profile' ? 'profile' : '');
+    document.body.classList.toggle('dock-visible', !!key);
+    document.querySelectorAll('#nav-switch .nav-switch-btn').forEach(b => b.classList.toggle('active', b.dataset.nav === key));
+    document.querySelectorAll('#bottom-dock .dock-item').forEach(b => b.classList.toggle('active', b.dataset.nav === key));
+    requestAnimationFrame(_positionNavIndicators);
+    clearTimeout(window._dockPosTimer);
+    window._dockPosTimer = setTimeout(_positionNavIndicators, 300);
+}
+
+function goMainNav(route) {
+    if (route.startsWith('#profile') && !currentUser) { openAuthModal(); return; }
+    if (window.location.hash === route) { _positionNavIndicators(); return; }
+    window.location.hash = route;
+}
+
+window.addEventListener('resize', () => updateMainNav((window.location.hash || '#workspace').split('/')[0]));
+
+// 手机端左右滑动切换「故事广场 ⇄ 工作台」
+document.addEventListener('DOMContentLoaded', () => {
+    [['view-square', '#workspace'], ['view-workspace', '#square']].forEach(([id, target]) => {
+        const el = document.getElementById(id);
+        if (!el || el.dataset.swipeBound) return;
+        el.dataset.swipeBound = '1';
+        let sx = 0, sy = 0, tracking = false;
+        el.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1 || window.innerWidth > 768) { tracking = false; return; }
+            sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+        }, { passive: true });
+        el.addEventListener('touchend', (e) => {
+            if (!tracking) return;
+            tracking = false;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - sx, dy = t.clientY - sy;
+            if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+            // 向左滑 = 前进（广场→工作台）；向右滑 = 后退（工作台→广场）
+            if (dx < 0 && id === 'view-square') goMainNav(target);
+            else if (dx > 0 && id === 'view-workspace') goMainNav(target);
+        }, { passive: true });
+    });
+});
 
 // ================= 工作台与广场 =================
 function showToast(msg) { const t = document.getElementById('toast'); if(!t) return; document.getElementById('toast-text').innerText = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000); }
