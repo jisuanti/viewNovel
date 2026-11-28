@@ -2447,7 +2447,7 @@ function startPlayer(sid, cid) {
     playChap = (s.chapters || []).find(x => x.id === cid);
     if (!playChap) { showToast("章节不存在"); location.hash = `#detail/${sid}`; return; }
 
-    if (!window._pendingResume) {
+    if (!window._isPreview && !window._pendingResume) {
         window._isPreview = false;
     }
 
