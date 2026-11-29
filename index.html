@@ -243,7 +243,7 @@
                 </div>
                 <div class="detail-info">
                     <h1 id="detail-title"></h1>
-                    <p id="detail-author" style="cursor:pointer; text-decoration:underline;" onclick="goToAuthorProfile()"></p>
+                    <div id="detail-author" class="author-entry" onclick="goToAuthorProfile()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();goToAuthorProfile();}" role="button" tabindex="0" aria-label="查看作者主页"></div>
                     <div id="detail-tags" class="tags"></div>
                     <p id="detail-intro" class="intro"></p>
                     <div class="detail-action-row">

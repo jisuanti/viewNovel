@@ -103,8 +103,14 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
 .cover-wrapper img { width: 100%; height: auto; display: block; object-fit: contain; }
 .detail-info { flex: 1; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
 .detail-info h1 { font-size: 2.5rem; margin-bottom: 10px; color: #fff; word-break: break-word; }
-#detail-author { color: #aaa; margin-bottom: 20px; font-size: 1.1rem; cursor: pointer; text-decoration: underline; }
-#detail-author:hover { color: #c0a062; }
+.author-entry { display:flex; align-items:center; gap:12px; padding:10px 16px; margin-bottom:20px; background:rgba(192,160,98,0.10); border:1px solid rgba(192,160,98,0.45); border-radius:12px; cursor:pointer; transition:background .2s, transform .15s, border-color .2s, box-shadow .2s; max-width:340px; box-shadow:0 2px 8px rgba(0,0,0,0.25); }
+.author-entry:hover, .author-entry:focus-visible { background:rgba(192,160,98,0.20); border-color:#c0a062; outline:none; box-shadow:0 2px 14px rgba(192,160,98,0.35); }
+.author-entry:active { transform:scale(0.98); }
+.author-entry .ae-avatar { width:38px; height:38px; border-radius:50%; object-fit:cover; flex-shrink:0; border:1px solid rgba(255,255,255,0.25); background:#333; }
+.author-entry .ae-text { display:flex; flex-direction:column; line-height:1.25; min-width:0; }
+.author-entry .ae-label { font-size:0.68rem; color:#c0a062; letter-spacing:.5px; }
+.author-entry .ae-name { font-size:1.05rem; color:#fff; font-weight:600; word-break:break-word; }
+.author-entry .ae-chev { margin-left:auto; color:#c0a062; font-size:0.82rem; font-weight:600; white-space:nowrap; }
 .tags { display: flex; gap: 12px; margin-bottom: 25px; flex-wrap: wrap; }
 .tags span { border: 1px solid rgba(255,255,255,0.2); padding: 6px 16px; border-radius: 20px; font-size: 0.85rem; color: #ddd; }
 .intro { line-height: 1.8; color: #999; margin-bottom: 40px; white-space: pre-wrap; }
@@ -386,7 +392,10 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
     #global-header { padding: 0 10px; }
     #global-header > div { gap: 8px !important; }
     #nav-username { display: none; }
-    
+    /* 移动端：header 头像做成显眼的金边按钮，作为进「我的」的快捷入口（详情页等无 dock 的页面尤其重要） */
+    #user-profile-area { padding: 5px 8px 5px 5px; border-radius: 22px; background: rgba(192,160,98,0.14); border: 1px solid rgba(192,160,98,0.4); }
+    #nav-avatar { width: 36px !important; height: 36px !important; border: 2px solid #c0a062 !important; box-shadow: 0 0 0 2px rgba(192,160,98,0.22); }
+
     .workspace-content, .story-grid { padding: 20px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 15px; }
     .story-card img { height: 120px; }
     .card-info { padding: 12px; }

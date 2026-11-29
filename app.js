@@ -1417,7 +1417,10 @@ function renderDetail(id) {
     const au = displayAuthorOf(story);
     document.getElementById('detail-cover').src = story.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop';
     document.getElementById('detail-title').innerText = story.title;
-    document.getElementById('detail-author').innerText = `作者：${au.name}`;
+    document.getElementById('detail-author').innerHTML =
+        `<img class="ae-avatar" src="${au.avatar}" alt="" onerror="this.src='${DEFAULT_AVATAR}'">` +
+        `<div class="ae-text"><span class="ae-label">作者</span><span class="ae-name">${escapeHtml(au.name)}</span></div>` +
+        `<span class="ae-chev" aria-hidden="true">查看主页 ›</span>`;
     document.getElementById('detail-tags').innerHTML = (story.tags || []).map(t => `<span>${escapeHtml(t)}</span>`).join('');
     document.getElementById('detail-intro').innerText = story.intro || '';
 
