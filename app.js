@@ -2813,7 +2813,11 @@ function startPlayer(sid, cid) {
         if (!window._playLoadRetry) {
             window._playLoadRetry = true;
             showToast("正在加载作品…");
-            Promise.resolve().then(() => pullFromCloud()).catch(() => {}).then(() => {
+            // 云端拉取加超时，网络异常时不会一直停留在黑屏
+            Promise.race([
+                Promise.resolve().then(() => pullFromCloud()),
+                new Promise(res => setTimeout(res, 4000))
+            ]).catch(() => {}).then(() => {
                 window._playLoadRetry = false;
                 if (getStories().some(x => x.id === sid)) { if (location.hash.startsWith('#play/' + sid + '/')) startPlayer(sid, cid); }
                 else { showToast("作品未同步，请检查网络后重试"); location.hash = '#workspace'; }
