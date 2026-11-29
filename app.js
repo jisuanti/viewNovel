@@ -32,6 +32,7 @@ let currNodeId = null, isTyping = false, typeTimer = null, chIdx = 0, txt = "", 
 let currentVars = [];
 
 let currentSpriteCharId = null;
+let figureLayoutDraft = null, figureLayoutPos = 'center', figureLayoutChoices = {}, figureLayoutSpriteOptions = [];
 let isDrawing = false, brushColor = '#2E8B57';
 let bgmFadeTimer = null;
 let currentBgmUrl = "";
@@ -953,6 +954,7 @@ async function pullFromCloud() {
             id: s.id, title: s.title, author: s.author, author_avatar: s.author_avatar || DEFAULT_AVATAR, intro: s.intro, status: s.status, cover: s.cover,
             tags: s.tags || [], chapters: s.chapters || [], characters: s.characters || [], plots: s.plots || [],
             wiki: s.wiki || [], relationships: s.relationships || [], mapGrid: s.map_grid || new Array(1600).fill('transparent'),
+            figureLayout: ((s.chapters || []).find(c => c && c.figureLayout) || {}).figureLayout || null,
             is_draft: false, user_id: s.user_id
         }));
         let newCache = [];
@@ -986,7 +988,9 @@ async function uploadToCloud(storyId) {
     try {
         const { error } = await supabaseClient.from('stories').upsert({
             id: story.id, title: story.title, author: story.author, author_avatar: story.author_avatar, intro: story.intro, status: story.status, cover: story.cover,
-            tags: story.tags, chapters: story.chapters, characters: story.characters, plots: story.plots, wiki: story.wiki, relationships: story.relationships, map_grid: story.mapGrid,
+            // 布局随现有 chapters JSON 同步，无需给 stories 表新增字段
+            tags: story.tags, chapters: (story.chapters || []).map(c => story.figureLayout ? { ...c, figureLayout: story.figureLayout } : c),
+            characters: story.characters, plots: story.plots, wiki: story.wiki, relationships: story.relationships, map_grid: story.mapGrid,
             user_id: currentUser.id, is_draft: false
         }, { onConflict: 'id' });
         if (error) throw error;
@@ -1083,7 +1087,14 @@ function goMainNav(route) {
     window.location.hash = route;
 }
 
-window.addEventListener('resize', () => updateMainNav((window.location.hash || '#workspace').split('/')[0]));
+window.addEventListener('resize', () => {
+    updateMainNav((window.location.hash || '#workspace').split('/')[0]);
+    const story = getStories().find(s => s.id === playStoryId);
+    if (story && document.getElementById('view-player').classList.contains('active')) applyStoryFigureLayout(story);
+    if (figureLayoutDraft && document.getElementById('figure-layout-overlay').classList.contains('active')) {
+        ['left', 'center', 'right'].forEach(updateFigureLayoutItem);
+    }
+});
 
 // 手机端左右滑动切换「故事广场 ⇄ 工作台」
 document.addEventListener('DOMContentLoaded', () => {
@@ -1302,6 +1313,195 @@ function deleteItem(type, id) {
         const stories = getStories(); const story = stories.find(s => s.id === currentManageId); if(!story) return;
         story[type] = story[type].filter(item => String(item.id) !== String(id)); saveStories(stories); router();
     });
+}
+
+// ================= 立绘布局编辑与应用 =================
+function getDefaultFigureLayout() {
+    return {
+        left: { x: 25, y: 0, scale: 1 },
+        center: { x: 50, y: 0, scale: 1 },
+        right: { x: 75, y: 0, scale: 1 }
+    };
+}
+
+function normalizeFigureLayout(layout, pos) {
+    const d = getDefaultFigureLayout()[pos];
+    const c = layout && layout[pos] ? layout[pos] : {};
+    const numberOr = (v, fallback) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
+    return {
+        x: Math.max(8, Math.min(92, numberOr(c.x, d.x))),
+        y: Math.max(-4, Math.min(4, numberOr(c.y, 0))),
+        scale: Math.max(0.8, Math.min(1.15, numberOr(c.scale, 1)))
+    };
+}
+
+function getFigureViewportMetrics() {
+    const compactLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 500;
+    const mobile = window.innerWidth <= 768 && !compactLandscape;
+    return {
+        height: compactLandscape ? 76 : (mobile ? 74 : 82),
+        bottom: compactLandscape ? '-7vh' : (mobile ? '38px + env(safe-area-inset-bottom, 0px)' : '-5vh')
+    };
+}
+
+function applyStoryFigureLayout(story) {
+    const hasLayout = !!(story && story.figureLayout);
+    const metrics = getFigureViewportMetrics();
+    const defaults = getDefaultFigureLayout();
+    ['left', 'center', 'right'].forEach(pos => {
+        const f = document.getElementById('figure-layer-' + pos);
+        if (!f) return;
+        if (!hasLayout) {
+            f.style.removeProperty('height');
+            f.style.removeProperty('max-height');
+            f.style.removeProperty('bottom');
+            f.style.left = defaults[pos].x + '%';
+            f.style.height = '82vh';
+            f.style.maxHeight = '82vh';
+            f.style.bottom = '-5vh';
+            return;
+        }
+        const cfg = normalizeFigureLayout(story.figureLayout, pos);
+        f.style.left = cfg.x + '%';
+        f.style.setProperty('height', (metrics.height * cfg.scale) + 'vh', 'important');
+        f.style.setProperty('max-height', (metrics.height * cfg.scale) + 'vh', 'important');
+        f.style.setProperty('bottom', `calc(${metrics.bottom} + ${cfg.y}vh)`, 'important');
+    });
+}
+
+function openFigureLayoutEditor() {
+    const story = getStories().find(s => s.id === currentManageId);
+    if (!story) return;
+    figureLayoutSpriteOptions = [];
+    (story.characters || []).forEach(c => {
+        (c.sprites || []).forEach(sp => figureLayoutSpriteOptions.push({ label: `${c.name || '角色'} · ${sp.name || '立绘'}`, url: sp.url }));
+    });
+    if (!figureLayoutSpriteOptions.length) return showToast('请先在角色管理中添加立绘');
+
+    figureLayoutDraft = {};
+    ['left', 'center', 'right'].forEach(pos => { figureLayoutDraft[pos] = normalizeFigureLayout(story.figureLayout, pos); });
+    figureLayoutChoices = {
+        left: 0,
+        center: Math.min(1, figureLayoutSpriteOptions.length - 1),
+        right: Math.min(2, figureLayoutSpriteOptions.length - 1)
+    };
+
+    let bg = story.bg || story.cover || '';
+    if (!bg) {
+        for (const ch of (story.chapters || [])) {
+            const illustration = (ch.nodes || []).find(n => n.type === 'illustration' && n.img && !n.hide);
+            if (illustration) { bg = illustration.img; break; }
+        }
+    }
+    document.getElementById('figure-layout-bg').style.backgroundImage = bg ? `url(${JSON.stringify(bg)})` : 'none';
+    document.getElementById('layout-sprite-select').innerHTML = figureLayoutSpriteOptions.map((sp, i) => `<option value="${i}">${escapeHtml(sp.label)}</option>`).join('');
+    ['left', 'center', 'right'].forEach(pos => {
+        const item = document.getElementById('layout-figure-' + pos);
+        item.onpointerdown = e => startFigureLayoutDrag(e, pos);
+    });
+    document.getElementById('figure-layout-overlay').classList.add('active');
+    selectFigureLayoutPos('center');
+    ['left', 'center', 'right'].forEach(updateFigureLayoutItem);
+}
+
+function closeFigureLayoutEditor() {
+    document.getElementById('figure-layout-overlay').classList.remove('active');
+    figureLayoutDraft = null;
+}
+
+function selectFigureLayoutPos(pos) {
+    if (!figureLayoutDraft) return;
+    figureLayoutPos = pos;
+    document.querySelectorAll('.figure-layout-tab').forEach(b => b.classList.toggle('active', b.dataset.pos === pos));
+    document.querySelectorAll('.figure-layout-item').forEach(item => item.classList.toggle('active', item.id === 'layout-figure-' + pos));
+    document.getElementById('layout-sprite-select').value = String(figureLayoutChoices[pos] || 0);
+    const scale = figureLayoutDraft[pos].scale;
+    document.getElementById('layout-scale').value = scale;
+    document.getElementById('layout-scale-value').innerText = Math.round(scale * 100) + '%';
+}
+
+function updateFigureLayoutItem(pos) {
+    if (!figureLayoutDraft) return;
+    const cfg = figureLayoutDraft[pos];
+    const metrics = getFigureViewportMetrics();
+    const item = document.getElementById('layout-figure-' + pos);
+    const img = item.querySelector('img');
+    const sprite = figureLayoutSpriteOptions[figureLayoutChoices[pos] || 0];
+    item.style.left = cfg.x + '%';
+    item.style.height = metrics.height + 'vh';
+    item.style.bottom = `calc(${metrics.bottom} + ${cfg.y}vh)`;
+    item.style.setProperty('--layout-scale', cfg.scale);
+    if (sprite && sprite.url) {
+        if (img.getAttribute('src') !== sprite.url) img.src = sprite.url;
+        img.style.display = 'block';
+    } else {
+        img.removeAttribute('src');
+        img.style.display = 'none';
+    }
+}
+
+function changeFigureLayoutSprite(index) {
+    if (!figureLayoutDraft) return;
+    figureLayoutChoices[figureLayoutPos] = Number(index) || 0;
+    updateFigureLayoutItem(figureLayoutPos);
+}
+
+function setFigureLayoutScale(value) {
+    if (!figureLayoutDraft) return;
+    const scale = Math.max(0.8, Math.min(1.15, Number(value) || 1));
+    figureLayoutDraft[figureLayoutPos].scale = scale;
+    document.getElementById('layout-scale-value').innerText = Math.round(scale * 100) + '%';
+    updateFigureLayoutItem(figureLayoutPos);
+}
+
+function resetFigureLayoutPos() {
+    if (!figureLayoutDraft) return;
+    figureLayoutDraft[figureLayoutPos] = { ...getDefaultFigureLayout()[figureLayoutPos] };
+    selectFigureLayoutPos(figureLayoutPos);
+    updateFigureLayoutItem(figureLayoutPos);
+}
+
+function startFigureLayoutDrag(e, pos) {
+    if (!figureLayoutDraft || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    selectFigureLayoutPos(pos);
+    const item = document.getElementById('layout-figure-' + pos);
+    const stage = document.getElementById('figure-layout-stage');
+    const startX = e.clientX, startY = e.clientY;
+    const initial = { ...figureLayoutDraft[pos] };
+    try { item.setPointerCapture(e.pointerId); } catch (err) {}
+
+    const move = (ev) => {
+        if (ev.pointerId !== e.pointerId || !figureLayoutDraft) return;
+        ev.preventDefault();
+        const rect = stage.getBoundingClientRect();
+        const cfg = figureLayoutDraft[pos];
+        const halfWidth = item.offsetWidth * cfg.scale / Math.max(1, rect.width) * 50;
+        const minX = halfWidth < 50 ? Math.max(8, halfWidth) : 50;
+        const maxX = halfWidth < 50 ? Math.min(92, 100 - halfWidth) : 50;
+        cfg.x = Math.max(minX, Math.min(maxX, initial.x + (ev.clientX - startX) / Math.max(1, rect.width) * 100));
+        cfg.y = Math.max(-4, Math.min(4, initial.y - (ev.clientY - startY) / Math.max(1, window.innerHeight) * 100));
+        updateFigureLayoutItem(pos);
+    };
+    const end = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', end);
+        document.removeEventListener('pointercancel', end);
+    };
+    document.addEventListener('pointermove', move, { passive: false });
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+}
+
+function saveFigureLayout() {
+    if (!figureLayoutDraft) return;
+    const story = getStories().find(s => s.id === currentManageId);
+    if (!story) return closeFigureLayoutEditor();
+    story.figureLayout = JSON.parse(JSON.stringify(figureLayoutDraft));
+    saveStories(getStories());
+    closeFigureLayoutEditor();
+    showToast('立绘布局已保存，播放时自动应用');
 }
 
 // ================= 角色立绘管理 =================
@@ -2611,6 +2811,8 @@ function startPlayer(sid, cid) {
     if (!s) return;
     playChap = (s.chapters || []).find(x => x.id === cid);
     if (!playChap) { showToast("章节不存在"); location.hash = `#detail/${sid}`; return; }
+    if (!s.figureLayout && playChap.figureLayout) s.figureLayout = playChap.figureLayout;
+    applyStoryFigureLayout(s);
 
     if (!window._isPreview && !window._pendingResume) {
         window._isPreview = false;
@@ -3170,12 +3372,42 @@ function renderMapEditor() {
     md.forEach((c, i) => {
         const cell = document.createElement('div');
         cell.className = 'map-cell';
+        cell.dataset.index = i;
         cell.style.backgroundColor = c;
-        cell.onpointerdown = (e) => { isDrawing = true; drawCell(cell, i); e.preventDefault(); };
-        cell.onpointerenter = () => { if (isDrawing) drawCell(cell, i); };
         g.appendChild(cell);
     });
-    document.onpointerup = () => { isDrawing = false; };
+
+    const paintAtPointer = (e) => {
+        const hit = document.elementFromPoint(e.clientX, e.clientY);
+        const cell = hit && hit.closest ? hit.closest('.map-cell') : null;
+        if (cell && g.contains(cell)) drawCell(cell, Number(cell.dataset.index));
+    };
+    g.onpointerdown = (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const cell = e.target.closest('.map-cell');
+        if (!cell) return;
+        e.preventDefault();
+        isDrawing = true;
+        drawCell(cell, Number(cell.dataset.index));
+
+        const move = (ev) => {
+            if (!isDrawing || ev.pointerId !== e.pointerId) return;
+            ev.preventDefault();
+            const points = ev.getCoalescedEvents ? ev.getCoalescedEvents() : [ev];
+            points.forEach(paintAtPointer);
+        };
+        const end = (ev) => {
+            if (ev.pointerId !== e.pointerId) return;
+            isDrawing = false;
+            saveStories(getStories());
+            document.removeEventListener('pointermove', move);
+            document.removeEventListener('pointerup', end);
+            document.removeEventListener('pointercancel', end);
+        };
+        document.addEventListener('pointermove', move, { passive: false });
+        document.addEventListener('pointerup', end);
+        document.addEventListener('pointercancel', end);
+    };
 
     (s.plots || []).forEach(p => {
         const pin = document.createElement('div');
@@ -3217,7 +3449,6 @@ function drawCell(c, i) {
     const s = getStories().find(x => x.id === currentManageId);
     if (!s.mapGrid) s.mapGrid = new Array(1600).fill('transparent');
     s.mapGrid[i] = brushColor;
-    saveStories(getStories());
 }
 
 function openCreateStoryModal() {
