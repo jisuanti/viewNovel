@@ -99,7 +99,6 @@
             <div class="manage-grid">
                 <div class="manage-card" onclick="goTo('chapters')"><div class="icon">📄</div><h3>章节管理</h3><p>编写小说剧本</p></div>
                 <div class="manage-card" onclick="goTo('characters')"><div class="icon">👥</div><h3>角色管理</h3><p>梳理人物设定</p></div>
-                <div class="manage-card" onclick="openFigureLayoutEditor()"><div class="icon">🧍</div><h3>立绘布局</h3><p>在模拟背景中拖拽摆放</p></div>
                 <div class="manage-card" onclick="goTo('plots')"><div class="icon">🌍</div><h3>情节与地图</h3><p>构建故事与地理</p></div>
                 <div class="manage-card" onclick="goTo('wiki')"><div class="icon">📖</div><h3>百科词条</h3><p>设定世界观资料</p></div>
             </div>
@@ -313,38 +312,6 @@
         <audio id="bgm-player" loop="" src=""></audio>
         <!-- 新增音效播放器 -->
         <audio id="sfx-player" src=""></audio>
-    </div>
-
-    <!-- 立绘布局编辑器 -->
-    <div id="figure-layout-overlay" aria-label="立绘布局编辑器">
-        <header class="figure-layout-header">
-            <div>
-                <strong>立绘布局</strong>
-                <span class="figure-layout-help">拖动人物调整位置，下方可切换位置、立绘和大小</span>
-            </div>
-            <div class="figure-layout-header-actions">
-                <button class="glass-btn" onclick="closeFigureLayoutEditor()">取消</button>
-                <button class="btn-gold" onclick="saveFigureLayout()">保存布局</button>
-            </div>
-        </header>
-        <div id="figure-layout-stage">
-            <div id="figure-layout-bg"></div>
-            <div class="figure-layout-shade"></div>
-            <div class="figure-layout-item" id="layout-figure-left"><img alt="左侧立绘" draggable="false"></div>
-            <div class="figure-layout-item" id="layout-figure-center"><img alt="中间立绘" draggable="false"></div>
-            <div class="figure-layout-item" id="layout-figure-right"><img alt="右侧立绘" draggable="false"></div>
-            <div class="figure-layout-textbox">对话框遮挡预览</div>
-        </div>
-        <div class="figure-layout-controls">
-            <div class="figure-layout-tabs">
-                <button class="figure-layout-tab" data-pos="left" onclick="selectFigureLayoutPos('left')">左侧</button>
-                <button class="figure-layout-tab" data-pos="center" onclick="selectFigureLayoutPos('center')">中间</button>
-                <button class="figure-layout-tab" data-pos="right" onclick="selectFigureLayoutPos('right')">右侧</button>
-            </div>
-            <select id="layout-sprite-select" aria-label="预览立绘" onchange="changeFigureLayoutSprite(this.value)"></select>
-            <label class="figure-layout-scale">大小 <input type="range" id="layout-scale" min="0.8" max="1.15" step="0.05" value="1" oninput="setFigureLayoutScale(this.value)"><span id="layout-scale-value">100%</span></label>
-            <button class="glass-btn" onclick="resetFigureLayoutPos()">复位当前</button>
-        </div>
     </div>
 
     <!-- 通用弹窗 -->

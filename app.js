@@ -32,7 +32,6 @@ let currNodeId = null, isTyping = false, typeTimer = null, chIdx = 0, txt = "", 
 let currentVars = [];
 
 let currentSpriteCharId = null;
-let figureLayoutDraft = null, figureLayoutPos = 'center', figureLayoutChoices = {}, figureLayoutSpriteOptions = [];
 let isDrawing = false, brushColor = '#2E8B57';
 let bgmFadeTimer = null;
 let currentBgmUrl = "";
@@ -134,7 +133,9 @@ function saveReadProgress() {
     const figures = {};
     ['left', 'center', 'right'].forEach(pos => {
         const f = document.getElementById('figure-layer-' + pos);
-        figures[pos] = (f && f.style.display !== 'none' && f.src) ? f.src : null;
+        figures[pos] = (f && f.style.display !== 'none' && f.src)
+            ? { src: f.src, x: Number(f.dataset.figX || 50), scale: Number(f.dataset.figScale || 1) }
+            : null;
     });
     const bgmEl = document.getElementById('bgm-player');
     const bgm = bgmEl ? (bgmEl.src || '') : '';
@@ -954,7 +955,6 @@ async function pullFromCloud() {
             id: s.id, title: s.title, author: s.author, author_avatar: s.author_avatar || DEFAULT_AVATAR, intro: s.intro, status: s.status, cover: s.cover,
             tags: s.tags || [], chapters: s.chapters || [], characters: s.characters || [], plots: s.plots || [],
             wiki: s.wiki || [], relationships: s.relationships || [], mapGrid: s.map_grid || new Array(1600).fill('transparent'),
-            figureLayout: ((s.chapters || []).find(c => c && c.figureLayout) || {}).figureLayout || null,
             is_draft: false, user_id: s.user_id
         }));
         let newCache = [];
@@ -988,9 +988,7 @@ async function uploadToCloud(storyId) {
     try {
         const { error } = await supabaseClient.from('stories').upsert({
             id: story.id, title: story.title, author: story.author, author_avatar: story.author_avatar, intro: story.intro, status: story.status, cover: story.cover,
-            // 布局随现有 chapters JSON 同步，无需给 stories 表新增字段
-            tags: story.tags, chapters: (story.chapters || []).map(c => story.figureLayout ? { ...c, figureLayout: story.figureLayout } : c),
-            characters: story.characters, plots: story.plots, wiki: story.wiki, relationships: story.relationships, map_grid: story.mapGrid,
+            tags: story.tags, chapters: story.chapters, characters: story.characters, plots: story.plots, wiki: story.wiki, relationships: story.relationships, map_grid: story.mapGrid,
             user_id: currentUser.id, is_draft: false
         }, { onConflict: 'id' });
         if (error) throw error;
@@ -1089,11 +1087,12 @@ function goMainNav(route) {
 
 window.addEventListener('resize', () => {
     updateMainNav((window.location.hash || '#workspace').split('/')[0]);
-    const story = getStories().find(s => s.id === playStoryId);
-    if (story && document.getElementById('view-player').classList.contains('active')) applyStoryFigureLayout(story);
-    if (figureLayoutDraft && document.getElementById('figure-layout-overlay').classList.contains('active')) {
-        ['left', 'center', 'right'].forEach(updateFigureLayoutItem);
-    }
+    ['left', 'center', 'right'].forEach(pos => {
+        const f = document.getElementById('figure-layer-' + pos);
+        if (f && f.style.display !== 'none' && f.dataset.figX) {
+            applyFigureNodeStyle(f, Number(f.dataset.figX), Number(f.dataset.figScale || 1));
+        }
+    });
 });
 
 // 手机端左右滑动切换「故事广场 ⇄ 工作台」
@@ -1315,26 +1314,7 @@ function deleteItem(type, id) {
     });
 }
 
-// ================= 立绘布局编辑与应用 =================
-function getDefaultFigureLayout() {
-    return {
-        left: { x: 25, y: 0, scale: 1 },
-        center: { x: 50, y: 0, scale: 1 },
-        right: { x: 75, y: 0, scale: 1 }
-    };
-}
-
-function normalizeFigureLayout(layout, pos) {
-    const d = getDefaultFigureLayout()[pos];
-    const c = layout && layout[pos] ? layout[pos] : {};
-    const numberOr = (v, fallback) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
-    return {
-        x: Math.max(8, Math.min(92, numberOr(c.x, d.x))),
-        y: Math.max(-4, Math.min(4, numberOr(c.y, 0))),
-        scale: Math.max(0.8, Math.min(1.15, numberOr(c.scale, 1)))
-    };
-}
-
+// ================= 立绘节点站位 =================
 function getFigureViewportMetrics() {
     const compactLandscape = window.innerWidth > window.innerHeight && window.innerHeight <= 500;
     const mobile = window.innerWidth <= 768 && !compactLandscape;
@@ -1344,95 +1324,107 @@ function getFigureViewportMetrics() {
     };
 }
 
-function applyStoryFigureLayout(story) {
-    const hasLayout = !!(story && story.figureLayout);
-    const metrics = getFigureViewportMetrics();
-    const defaults = getDefaultFigureLayout();
-    ['left', 'center', 'right'].forEach(pos => {
-        const f = document.getElementById('figure-layer-' + pos);
-        if (!f) return;
-        if (!hasLayout) {
-            f.style.removeProperty('height');
-            f.style.removeProperty('max-height');
-            f.style.removeProperty('bottom');
-            f.style.left = defaults[pos].x + '%';
-            f.style.height = '82vh';
-            f.style.maxHeight = '82vh';
-            f.style.bottom = '-5vh';
-            return;
-        }
-        const cfg = normalizeFigureLayout(story.figureLayout, pos);
-        f.style.left = cfg.x + '%';
-        f.style.setProperty('height', (metrics.height * cfg.scale) + 'vh', 'important');
-        f.style.setProperty('max-height', (metrics.height * cfg.scale) + 'vh', 'important');
-        f.style.setProperty('bottom', `calc(${metrics.bottom} + ${cfg.y}vh)`, 'important');
-    });
+function defaultFigureX(pos) {
+    return pos === 'left' ? 25 : (pos === 'right' ? 75 : 50);
 }
 
-function openFigureLayoutEditor() {
+function clampFigureX(x) {
+    const n = Number(x);
+    return Number.isFinite(n) ? Math.max(8, Math.min(92, n)) : 50;
+}
+
+function applyFigureNodeStyle(el, x, scale) {
+    if (!el) return;
+    const metrics = getFigureViewportMetrics();
+    const s = Math.max(0.8, Math.min(1.15, Number(scale) || 1));
+    const px = clampFigureX(x);
+    el.style.left = px + '%';
+    el.style.setProperty('height', (metrics.height * s) + 'vh', 'important');
+    el.style.setProperty('max-height', (metrics.height * s) + 'vh', 'important');
+    el.style.setProperty('bottom', `calc(${metrics.bottom})`, 'important');
+    el.dataset.figX = String(px);
+    el.dataset.figScale = String(s);
+}
+
+// ---- 节点编辑器内的站位预览 ----
+function initFigureNodeStage(node) {
+    const stage = document.getElementById('fig-stage');
+    const img = document.getElementById('fig-stage-img');
+    if (!stage || !img) return;
+
     const story = getStories().find(s => s.id === currentManageId);
-    if (!story) return;
-    figureLayoutSpriteOptions = [];
-    (story.characters || []).forEach(c => {
-        (c.sprites || []).forEach(sp => figureLayoutSpriteOptions.push({ label: `${c.name || '角色'} · ${sp.name || '立绘'}`, url: sp.url }));
-    });
-    if (!figureLayoutSpriteOptions.length) return showToast('请先在角色管理中添加立绘');
-
-    figureLayoutDraft = {};
-    ['left', 'center', 'right'].forEach(pos => { figureLayoutDraft[pos] = normalizeFigureLayout(story.figureLayout, pos); });
-    figureLayoutChoices = {
-        left: 0,
-        center: Math.min(1, figureLayoutSpriteOptions.length - 1),
-        right: Math.min(2, figureLayoutSpriteOptions.length - 1)
-    };
-
-    let bg = story.bg || story.cover || '';
-    if (!bg) {
+    let bg = story ? (story.bg || story.cover || '') : '';
+    if (!bg && story) {
         for (const ch of (story.chapters || [])) {
             const illustration = (ch.nodes || []).find(n => n.type === 'illustration' && n.img && !n.hide);
             if (illustration) { bg = illustration.img; break; }
         }
     }
-    document.getElementById('figure-layout-bg').style.backgroundImage = bg ? `url(${JSON.stringify(bg)})` : 'none';
-    document.getElementById('layout-sprite-select').innerHTML = figureLayoutSpriteOptions.map((sp, i) => `<option value="${i}">${escapeHtml(sp.label)}</option>`).join('');
-    ['left', 'center', 'right'].forEach(pos => {
-        const item = document.getElementById('layout-figure-' + pos);
-        item.onpointerdown = e => startFigureLayoutDrag(e, pos);
-    });
-    document.getElementById('figure-layout-overlay').classList.add('active');
-    selectFigureLayoutPos('center');
-    ['left', 'center', 'right'].forEach(updateFigureLayoutItem);
+    const bgEl = document.getElementById('fig-stage-bg');
+    if (bgEl) bgEl.style.backgroundImage = bg ? `url(${JSON.stringify(bg)})` : 'none';
+
+    const isHide = (node.action || (node.hide ? 'hide' : 'show')) === 'hide';
+    const startX = typeof node.figX === 'number' ? node.figX : defaultFigureX(node.pos);
+    const startScale = typeof node.figScale === 'number' ? node.figScale : 1;
+
+    img.dataset.figX = String(clampFigureX(startX));
+    img.dataset.figScale = String(startScale);
+    img.style.left = clampFigureX(startX) + '%';
+    img.style.height = (120 * startScale) + '%';
+    if (node.img) img.src = node.img;
+    else img.removeAttribute('src');
+    if (isHide || !node.img) img.style.display = 'none';
+
+    const xVal = document.getElementById('fig-x-val');
+    if (xVal) xVal.innerText = Math.round(clampFigureX(startX)) + '%';
+    const scaleInput = document.getElementById('e-node-figure-scale');
+    if (scaleInput) scaleInput.value = startScale;
+    const scaleVal = document.getElementById('fig-scale-val');
+    if (scaleVal) scaleVal.innerText = Math.round(startScale * 100) + '%';
+
+    img.onpointerdown = (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        img.classList.add('dragging');
+        const rect = stage.getBoundingClientRect();
+        const startClientX = e.clientX;
+        const startLeft = parseFloat(img.dataset.figX) || 50;
+        try { img.setPointerCapture(e.pointerId); } catch (err) {}
+        const move = (ev) => {
+            if (ev.pointerId !== e.pointerId) return;
+            ev.preventDefault();
+            const nx = clampFigureX(startLeft + (ev.clientX - startClientX) / Math.max(1, rect.width) * 100);
+            img.dataset.figX = String(nx);
+            img.style.left = nx + '%';
+            if (xVal) xVal.innerText = Math.round(nx) + '%';
+        };
+        const end = (ev) => {
+            if (ev.pointerId !== e.pointerId) return;
+            img.classList.remove('dragging');
+            document.removeEventListener('pointermove', move);
+            document.removeEventListener('pointerup', end);
+            document.removeEventListener('pointercancel', end);
+        };
+        document.addEventListener('pointermove', move, { passive: false });
+        document.addEventListener('pointerup', end);
+        document.addEventListener('pointercancel', end);
+    };
 }
 
-function closeFigureLayoutEditor() {
-    document.getElementById('figure-layout-overlay').classList.remove('active');
-    figureLayoutDraft = null;
+function toggleFigureNodeImgArea(show) {
+    const area = document.getElementById('e-node-figure-img-area');
+    if (area) area.style.display = show ? 'block' : 'none';
+    const img = document.getElementById('fig-stage-img');
+    if (!img) return;
+    if (!show) img.style.display = 'none';
+    else if (img.getAttribute('src')) img.style.display = 'block';
 }
 
-function selectFigureLayoutPos(pos) {
-    if (!figureLayoutDraft) return;
-    figureLayoutPos = pos;
-    document.querySelectorAll('.figure-layout-tab').forEach(b => b.classList.toggle('active', b.dataset.pos === pos));
-    document.querySelectorAll('.figure-layout-item').forEach(item => item.classList.toggle('active', item.id === 'layout-figure-' + pos));
-    document.getElementById('layout-sprite-select').value = String(figureLayoutChoices[pos] || 0);
-    const scale = figureLayoutDraft[pos].scale;
-    document.getElementById('layout-scale').value = scale;
-    document.getElementById('layout-scale-value').innerText = Math.round(scale * 100) + '%';
-}
-
-function updateFigureLayoutItem(pos) {
-    if (!figureLayoutDraft) return;
-    const cfg = figureLayoutDraft[pos];
-    const metrics = getFigureViewportMetrics();
-    const item = document.getElementById('layout-figure-' + pos);
-    const img = item.querySelector('img');
-    const sprite = figureLayoutSpriteOptions[figureLayoutChoices[pos] || 0];
-    item.style.left = cfg.x + '%';
-    item.style.height = metrics.height + 'vh';
-    item.style.bottom = `calc(${metrics.bottom} + ${cfg.y}vh)`;
-    item.style.setProperty('--layout-scale', cfg.scale);
-    if (sprite && sprite.url) {
-        if (img.getAttribute('src') !== sprite.url) img.src = sprite.url;
+function updateFigureStageImg(url) {
+    const img = document.getElementById('fig-stage-img');
+    if (!img) return;
+    if (url) {
+        img.src = url;
         img.style.display = 'block';
     } else {
         img.removeAttribute('src');
@@ -1440,68 +1432,26 @@ function updateFigureLayoutItem(pos) {
     }
 }
 
-function changeFigureLayoutSprite(index) {
-    if (!figureLayoutDraft) return;
-    figureLayoutChoices[figureLayoutPos] = Number(index) || 0;
-    updateFigureLayoutItem(figureLayoutPos);
+function setFigureNodeScale(value) {
+    const img = document.getElementById('fig-stage-img');
+    if (!img) return;
+    const s = Math.max(0.8, Math.min(1.15, Number(value) || 1));
+    img.dataset.figScale = String(s);
+    img.style.height = (120 * s) + '%';
+    const label = document.getElementById('fig-scale-val');
+    if (label) label.innerText = Math.round(s * 100) + '%';
 }
 
-function setFigureLayoutScale(value) {
-    if (!figureLayoutDraft) return;
-    const scale = Math.max(0.8, Math.min(1.15, Number(value) || 1));
-    figureLayoutDraft[figureLayoutPos].scale = scale;
-    document.getElementById('layout-scale-value').innerText = Math.round(scale * 100) + '%';
-    updateFigureLayoutItem(figureLayoutPos);
-}
-
-function resetFigureLayoutPos() {
-    if (!figureLayoutDraft) return;
-    figureLayoutDraft[figureLayoutPos] = { ...getDefaultFigureLayout()[figureLayoutPos] };
-    selectFigureLayoutPos(figureLayoutPos);
-    updateFigureLayoutItem(figureLayoutPos);
-}
-
-function startFigureLayoutDrag(e, pos) {
-    if (!figureLayoutDraft || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    e.preventDefault();
-    selectFigureLayoutPos(pos);
-    const item = document.getElementById('layout-figure-' + pos);
-    const stage = document.getElementById('figure-layout-stage');
-    const startX = e.clientX, startY = e.clientY;
-    const initial = { ...figureLayoutDraft[pos] };
-    try { item.setPointerCapture(e.pointerId); } catch (err) {}
-
-    const move = (ev) => {
-        if (ev.pointerId !== e.pointerId || !figureLayoutDraft) return;
-        ev.preventDefault();
-        const rect = stage.getBoundingClientRect();
-        const cfg = figureLayoutDraft[pos];
-        const halfWidth = item.offsetWidth * cfg.scale / Math.max(1, rect.width) * 50;
-        const minX = halfWidth < 50 ? Math.max(8, halfWidth) : 50;
-        const maxX = halfWidth < 50 ? Math.min(92, 100 - halfWidth) : 50;
-        cfg.x = Math.max(minX, Math.min(maxX, initial.x + (ev.clientX - startX) / Math.max(1, rect.width) * 100));
-        cfg.y = Math.max(-4, Math.min(4, initial.y - (ev.clientY - startY) / Math.max(1, window.innerHeight) * 100));
-        updateFigureLayoutItem(pos);
-    };
-    const end = (ev) => {
-        if (ev.pointerId !== e.pointerId) return;
-        document.removeEventListener('pointermove', move);
-        document.removeEventListener('pointerup', end);
-        document.removeEventListener('pointercancel', end);
-    };
-    document.addEventListener('pointermove', move, { passive: false });
-    document.addEventListener('pointerup', end);
-    document.addEventListener('pointercancel', end);
-}
-
-function saveFigureLayout() {
-    if (!figureLayoutDraft) return;
-    const story = getStories().find(s => s.id === currentManageId);
-    if (!story) return closeFigureLayoutEditor();
-    story.figureLayout = JSON.parse(JSON.stringify(figureLayoutDraft));
-    saveStories(getStories());
-    closeFigureLayoutEditor();
-    showToast('立绘布局已保存，播放时自动应用');
+function previewFigureNodeAnim() {
+    const stage = document.getElementById('fig-stage');
+    const img = document.getElementById('fig-stage-img');
+    if (!stage || !img) return;
+    const animSel = document.getElementById('e-node-figure-anim');
+    const anim = animSel ? animSel.value : 'fade';
+    img.style.setProperty('--fig-slide-x', Math.round(stage.clientWidth * 0.62) + 'px');
+    img.classList.remove.apply(img.classList, FIGURE_ANIM_CLASSES);
+    void img.offsetWidth;
+    if (anim !== 'none') img.classList.add('fig-anim-' + anim);
 }
 
 // ================= 角色立绘管理 =================
@@ -2223,10 +2173,25 @@ function editNode(id) {
         (story.characters || []).forEach(c => { (c.sprites || []).forEach(sp => { allSprites.push({ charName: c.name, spriteName: sp.name, url: sp.url }); }); });
         const options = allSprites.length ? allSprites.map(sp => { const safeUrl = (sp.url || '').replace(/"/g, '&quot;'); const selected = sp.url === node.img ? 'selected' : ''; return `<option value="${safeUrl}" ${selected}>${escapeHtml(sp.charName)} - ${escapeHtml(sp.spriteName)}</option>`; }).join('') : '';
         html = `
-            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">💡 提示：同屏多人只需添加多个"显示立绘"节点；想让某人单独退场，选"隐藏立绘"并指定位置即可。</p>
-            <div class="form-group"><label>操作动作</label><select id="e-node-figure-action" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;" onchange="document.getElementById('e-node-figure-img-area').style.display = this.value === 'show' ? 'block' : 'none';"><option value="show" ${action === 'show' ? 'selected' : ''}>显示 / 更新立绘</option><option value="hide" ${action === 'hide' ? 'selected' : ''}>隐藏 / 退场立绘</option></select></div>
-            <div class="form-group"><label>目标位置</label><select id="e-node-figure-pos" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="center" ${pos === 'center' ? 'selected' : ''}>居中</option><option value="left" ${pos === 'left' ? 'selected' : ''}>左侧</option><option value="right" ${pos === 'right' ? 'selected' : ''}>右侧</option><option value="all" ${pos === 'all' ? 'selected' : ''}>全部位置</option></select></div>
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">💡 提示：同屏多人只需添加多个"显示立绘"节点（用不同槽位）；想让某人单独退场，选"隐藏立绘"并指定槽位即可。</p>
+            <div class="form-group"><label>操作动作</label><select id="e-node-figure-action" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;" onchange="toggleFigureNodeImgArea(this.value === 'show');"><option value="show" ${action === 'show' ? 'selected' : ''}>显示 / 更新立绘</option><option value="hide" ${action === 'hide' ? 'selected' : ''}>隐藏 / 退场立绘</option></select></div>
+            <div class="form-group"><label>立绘槽位（同屏多人请用不同槽位）</label><select id="e-node-figure-pos" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="center" ${pos === 'center' ? 'selected' : ''}>中间</option><option value="left" ${pos === 'left' ? 'selected' : ''}>左侧</option><option value="right" ${pos === 'right' ? 'selected' : ''}>右侧</option><option value="all" ${pos === 'all' ? 'selected' : ''}>全部位置</option></select></div>
             <div id="e-node-figure-img-area" style="display: ${action === 'show' ? 'block' : 'none'};">
+                <div class="form-group">
+                    <label>出场位置与大小（拖动下方立绘）</label>
+                    <div class="fig-stage" id="fig-stage">
+                        <div class="fig-stage-bg" id="fig-stage-bg"></div>
+                        <img class="fig-stage-img" id="fig-stage-img" alt="立绘预览" draggable="false">
+                        <div class="fig-stage-hint">按住立绘左右拖动</div>
+                        <button type="button" class="fig-stage-preview" onclick="previewFigureNodeAnim()">▶ 预览</button>
+                        <div class="fig-stage-mask"><span>对话框遮挡区域</span></div>
+                    </div>
+                    <div class="fig-stage-row">
+                        <label>大小 <input type="range" id="e-node-figure-scale" min="0.8" max="1.15" step="0.05" value="1" oninput="setFigureNodeScale(this.value)"><span class="fig-scale-val" id="fig-scale-val">100%</span></label>
+                        <span style="color:#aaa;font-size:0.83rem;">位置 <span id="fig-x-val">50%</span></span>
+                    </div>
+                    <p style="font-size:0.75rem; color:#888; margin-top:8px;">播放到该节点时，立绘会停在你拖到的位置，并播放下面的出场动画。</p>
+                </div>
                 <div class="form-group"><label>出场动画（Galgame 风格）</label>
                     <select id="e-node-figure-anim" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc;">
                         <option value="fade" ${(node.anim||'fade')==='fade'?'selected':''}>淡入上浮（默认）</option>
@@ -2240,14 +2205,13 @@ function editNode(id) {
                         <option value="float" ${node.anim==='float'?'selected':''}>呼吸漂浮（持续）</option>
                         <option value="none" ${node.anim==='none'?'selected':''}>无动画</option>
                     </select>
-                    <p style="font-size:0.75rem; color:#888; margin-top:5px;">立绘出现时播放的动作；「呼吸漂浮」会持续上下浮动，适合待机状态。</p>
+                    <p style="font-size:0.75rem; color:#888; margin-top:5px;">例如选「从右滑入」，它就会从画面右侧滑进来，停在你拖到的位置。</p>
                 </div>
                 <div class="form-group"><label>从角色立绘中选择</label><select id="e-node-sprite-select" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="">-- 不选择（手动填 URL）--</option>${options}</select>${allSprites.length ? '' : '<p style="color:#888;font-size:0.8rem;margin-top:5px;">还没有立绘，请先到「角色管理 → 立绘」中添加</p>'}</div>
                 <div class="form-group">
                     <label>或填写图片链接</label>
                     <p style="color:#c0a062; font-size:0.8rem; margin-bottom:6px;">💡 可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链</p>
-                    <input type="text" id="e-node-img" value="${escapeHtml(node.img||'')}" oninput="const i=document.getElementById('preview-img'); i.src=this.value; i.style.display=this.value?'block':'none';">
-                    <div style="text-align:center;margin-top:10px;"><img id="preview-img" src="${escapeHtml(node.img||'')}" style="max-width:100%;max-height: 30vh; object-fit: contain; display:${node.img?'block':'none'}; margin:0 auto;"></div>
+                    <input type="text" id="e-node-img" value="${escapeHtml(node.img||'')}" oninput="updateFigureStageImg(this.value)">
                 </div>
             </div>
         `;
@@ -2315,7 +2279,16 @@ function editNode(id) {
         else if (n.type === 'figure') {
             n.action = document.getElementById('e-node-figure-action').value;
             n.pos = document.getElementById('e-node-figure-pos').value;
-            if (n.action === 'show') n.img = document.getElementById('e-node-img').value;
+            if (n.action === 'show') {
+                n.img = document.getElementById('e-node-img').value;
+                const stageImg = document.getElementById('fig-stage-img');
+                if (stageImg) {
+                    const fx = Number(stageImg.dataset.figX);
+                    const fs = Number(stageImg.dataset.figScale);
+                    n.figX = Number.isFinite(fx) ? fx : defaultFigureX(n.pos);
+                    n.figScale = Number.isFinite(fs) ? fs : 1;
+                }
+            }
             const animSel = document.getElementById('e-node-figure-anim');
             if (animSel) n.anim = animSel.value;
             delete n.hide;
@@ -2413,12 +2386,13 @@ function editNode(id) {
 
     if (node.type === 'figure') {
         setTimeout(() => {
+            initFigureNodeStage(node);
             const sel = document.getElementById('e-node-sprite-select');
             if (sel) sel.onchange = () => {
                 if (!sel.value) return;
                 const imgInput = document.getElementById('e-node-img');
-                const preview = document.getElementById('preview-img');
-                imgInput.value = sel.value; preview.src = sel.value; preview.style.display = 'block';
+                imgInput.value = sel.value;
+                updateFigureStageImg(sel.value);
             };
         }, 0);
     }
@@ -2811,8 +2785,6 @@ function startPlayer(sid, cid) {
     if (!s) return;
     playChap = (s.chapters || []).find(x => x.id === cid);
     if (!playChap) { showToast("章节不存在"); location.hash = `#detail/${sid}`; return; }
-    if (!s.figureLayout && playChap.figureLayout) s.figureLayout = playChap.figureLayout;
-    applyStoryFigureLayout(s);
 
     if (!window._isPreview && !window._pendingResume) {
         window._isPreview = false;
@@ -2884,7 +2856,12 @@ function startPlayer(sid, cid) {
                     const f = document.getElementById('figure-layer-' + pos);
                     if (!f) return;
                     const val = rp.figures ? rp.figures[pos] : null;
-                    if (val) { f.src = val; f.style.display = 'block'; }
+                    const src = typeof val === 'string' ? val : (val && val.src);
+                    if (src) {
+                        f.src = src;
+                        f.style.display = 'block';
+                        if (val && typeof val === 'object') applyFigureNodeStyle(f, val.x, val.scale);
+                    }
                     else { f.style.display = 'none'; }
                 });
                 if (rp.bgm) {
@@ -2972,6 +2949,7 @@ function processNode() {
             if (pos === 'left') targetEl = fLeft;
             if (pos === 'right') targetEl = fRight;
             if (targetEl) {
+                applyFigureNodeStyle(targetEl, typeof n.figX === 'number' ? n.figX : defaultFigureX(pos), n.figScale);
                 if (n.img) {
                     const anim = n.anim || 'fade';
                     const run = () => {
