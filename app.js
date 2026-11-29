@@ -2,12 +2,13 @@
 const SUPABASE_URL = 'https://opzllintslozjchwjcjn.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9wemxsaW50c2xvempjaHdqY2puIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjQxNzksImV4cCI6MjEwOTA0MDE3OX0.jrPeGJqWj2oN4hiqjNoSfEsY-U2g06SSEOwmdK6PbAg';
 
-// ===== 人机验证（Cloudflare Turnstile）=====
-// 填入你在 Cloudflare 申请的 Sitekey 后即启用人机验证。留空 = 不启用，登录注册保持原样。
+// ===== 人机验证（hCaptcha）=====
+// 填入你在 hCaptcha 申请的 Sitekey 后即启用人机验证。留空 = 不启用，登录注册不发送 token。
 // 务必同时在 Supabase 控制台：Authentication → Bot and Abuse Protection → 开启 CAPTCHA，
-// 提供商选 Turnstile，并填入 Secret Key，否则前端 token 不会被服务端校验。
-// 申请地址：https://dash.cloudflare.com/?to=/:account/turnstile
-const TURNSTILE_SITEKEY = '0x4AAAAAAGW2-99c_2iv7mnb';
+// 提供商选 hCaptcha，并填入 Secret Key，否则前端 token 不会被服务端校验。
+// 申请地址：https://dashboard.hcaptcha.com
+// 注意：若这里留空，但 Supabase 端仍开启了 CAPTCHA，登录会被服务端拒绝并提示“人机验证失败”。
+const HCAPTCHA_SITEKEY = 'db3438ca-83e2-40e6-9e92-f40030e249c6';
 
 const DEFAULT_AVATAR = 'https://ui-avatars.com/api/?name=User&background=333&color=fff&size=128';
 const IMG_HOST_HINT = 'https://img.remit.ee/image-to-url';
@@ -596,37 +597,39 @@ async function checkSession() {
     }
 }
 
-// ===== Turnstile 人机验证辅助 =====
-let _turnstileLoadedPromise = null;
-function loadTurnstile() {
-    if (_turnstileLoadedPromise) return _turnstileLoadedPromise;
-    _turnstileLoadedPromise = new Promise((resolve) => {
-        if (window.turnstile) return resolve(window.turnstile);
+// ===== hCaptcha 人机验证辅助 =====
+let _hcaptchaLoadedPromise = null;
+let _hcaptchaWidgetId = null;
+function loadHcaptcha() {
+    if (_hcaptchaLoadedPromise) return _hcaptchaLoadedPromise;
+    _hcaptchaLoadedPromise = new Promise((resolve) => {
+        if (window.hcaptcha) return resolve(window.hcaptcha);
         const s = document.createElement('script');
-        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        s.src = 'https://js.hcaptcha.com/1/api.js?render=explicit';
         s.async = true; s.defer = true;
-        s.onload = () => resolve(window.turnstile);
-        s.onerror = () => { _turnstileLoadedPromise = null; resolve(null); };
+        s.onload = () => resolve(window.hcaptcha);
+        s.onerror = () => { _hcaptchaLoadedPromise = null; resolve(null); };
         document.head.appendChild(s);
     });
-    return _turnstileLoadedPromise;
+    return _hcaptchaLoadedPromise;
 }
 
-async function renderTurnstileWidget() {
-    if (!TURNSTILE_SITEKEY) return;
-    const container = document.getElementById('turnstile-widget');
+async function renderHcaptchaWidget() {
+    if (!HCAPTCHA_SITEKEY) return;
+    const container = document.getElementById('hcaptcha-widget');
     if (!container) return;
     container.style.display = 'flex';
     container.innerHTML = '';
-    const ts = await loadTurnstile();
-    if (!ts || !ts.render) { showToast('❌ 人机验证加载失败，请检查网络后重试'); return; }
+    const hc = await loadHcaptcha();
+    if (!hc || !hc.render) { showToast('❌ 人机验证加载失败，请检查网络后重试'); return; }
     window._captchaToken = '';
     try {
-        ts.render('#turnstile-widget', {
-            sitekey: TURNSTILE_SITEKEY,
+        _hcaptchaWidgetId = hc.render('#hcaptcha-widget', {
+            sitekey: HCAPTCHA_SITEKEY,
             theme: 'dark',
             callback: (token) => { window._captchaToken = token || ''; },
             'expired-callback': () => { window._captchaToken = ''; },
+            'chalexpired-callback': () => { window._captchaToken = ''; },
             'error-callback': () => { window._captchaToken = ''; }
         });
     } catch (e) { /* 重复渲染忽略 */ }
@@ -635,9 +638,9 @@ async function renderTurnstileWidget() {
 function openAuthModal() {
     const el = document.getElementById('auth-overlay');
     if (el) el.classList.add('active');
-    if (TURNSTILE_SITEKEY) {
+    if (HCAPTCHA_SITEKEY) {
         window._captchaToken = '';
-        setTimeout(renderTurnstileWidget, 60); // 等弹窗显示后再渲染，避免容器尺寸为 0
+        setTimeout(renderHcaptchaWidget, 60); // 等弹窗显示后再渲染，避免容器尺寸为 0
     }
 }
 
@@ -650,11 +653,11 @@ async function handleAuth(type) {
     if (password.length < 6) return showToast("❌ 密码至少需要 6 位");
 
     let captchaToken = '';
-    if (TURNSTILE_SITEKEY) {
-        captchaToken = (window._captchaToken || '') || (window.turnstile ? window.turnstile.getResponse() : '');
+    if (HCAPTCHA_SITEKEY) {
+        captchaToken = (window._captchaToken || '') || (window.hcaptcha && _hcaptchaWidgetId != null ? window.hcaptcha.getResponse(_hcaptchaWidgetId) : '');
         if (!captchaToken) { showToast('🤖 请先完成人机验证'); return; }
     }
-    const authOptions = TURNSTILE_SITEKEY ? { captchaToken } : {};
+    const authOptions = HCAPTCHA_SITEKEY ? { captchaToken } : {};
 
     try {
         let res = type === 'login'
@@ -687,8 +690,8 @@ async function handleAuth(type) {
         else if (/captcha/i.test(msg)) showToast('🤖 人机验证失败，请重试');
         else showToast("❌ 操作失败：" + msg);
     } finally {
-        if (TURNSTILE_SITEKEY && window.turnstile) {
-            try { window.turnstile.reset(); } catch (err) {}
+        if (HCAPTCHA_SITEKEY && window.hcaptcha && _hcaptchaWidgetId != null) {
+            try { window.hcaptcha.reset(_hcaptchaWidgetId); } catch (err) {}
             window._captchaToken = '';
         }
     }
