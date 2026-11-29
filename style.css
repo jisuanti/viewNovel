@@ -21,6 +21,13 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
 .btn-gold { background: #c0a062; color: #fff !important; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-size: 0.95rem; font-weight: bold; transition: 0.2s; }
 .btn-gold:hover { background: #a8884a; }
 
+/* header「个人主页」入口：金色胶囊按钮，所有尺寸生效 */
+#user-profile-area { padding: 5px 12px 5px 6px; border-radius: 22px; background: rgba(192,160,98,0.14); border: 1px solid rgba(192,160,98,0.45); cursor: pointer; transition: background .2s, border-color .2s; }
+#user-profile-area:hover { background: rgba(192,160,98,0.26); border-color: #c0a062; }
+.nav-home-label { display: none; color: #f0e2b8; font-weight: 600; font-size: 0.88rem; white-space: nowrap; }
+/* 页面上显眼的「个人主页」金色按钮 */
+.btn-home-entry { box-shadow: 0 2px 10px rgba(192,160,98,0.35); }
+
 .top-nav { display: flex; justify-content: space-between; align-items: center; padding: 30px 40px; flex-wrap: wrap; gap: 15px; }
 .light-nav { padding: 20px 40px; }
 .container { max-width: 1000px; margin: 0 auto; padding: 20px 40px 60px 40px; }
@@ -392,6 +399,7 @@ h1, h2, h3, p, span { margin: 0; padding: 0; }
     #global-header { padding: 0 10px; }
     #global-header > div { gap: 8px !important; }
     #nav-username { display: none; }
+    #nav-home-label { display: inline; }
     /* 移动端：header 头像做成显眼的金边按钮，作为进「我的」的快捷入口（详情页等无 dock 的页面尤其重要） */
     #user-profile-area { padding: 5px 8px 5px 5px; border-radius: 22px; background: rgba(192,160,98,0.14); border: 1px solid rgba(192,160,98,0.4); }
     #nav-avatar { width: 36px !important; height: 36px !important; border: 2px solid #c0a062 !important; box-shadow: 0 0 0 2px rgba(192,160,98,0.22); }

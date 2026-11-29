@@ -16,9 +16,10 @@
             <span id="cloud-status" style="font-size: 0.8rem; color: rgb(82, 196, 26);">🟢 已连接云端</span>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
-            <div id="user-profile-area" style="display: flex; align-items: center; gap: 10px; cursor: pointer;" onclick="location.hash = '#profile/me'">
+            <div id="user-profile-area" style="display: flex; align-items: center; gap: 8px; cursor: pointer;" onclick="location.hash = '#profile/me'" role="button" title="个人主页">
                 <img id="nav-avatar" src="" style="width:32px; height:32px; border-radius:50%; object-fit:cover;">
                 <span id="nav-username" style="color:#fff; font-size:0.9rem;">寒流偏暖</span>
+                <span id="nav-home-label" class="nav-home-label">个人主页 ›</span>
             </div>
             <button class="glass-btn" id="notif-btn" onclick="openNotifPanel()" style="display: none;">🔔<span id="notif-badge" style="display: none;">0</span></button>
             <button class="glass-btn" id="logout-btn" onclick="handleLogout()" style="display: none; color: rgb(255, 77, 79) !important; border-color: rgba(255,77,79,0.5) !important; padding: 5px 12px; font-size: 0.85rem;">退出登录</button>
@@ -38,6 +39,7 @@
         <header class="top-nav" style="padding-top:20px;">
             <h1>工作台</h1>
             <div style="display:flex; gap:10px; flex-wrap: wrap;">
+                <button class="btn-gold btn-home-entry" onclick="goMainNav('#profile/me')">👤 个人主页</button>
                 <button class="glass-btn" onclick="exportData()">💾 导出备份</button>
                 <label class="glass-btn" style="cursor:pointer;">
                     📂 导入文件 <input type="file" id="import-file" accept=".json" onchange="importData(event)" style="display:none;">
@@ -78,6 +80,7 @@
     <div id="view-square" class="view dark-theme active" style="height: calc(-60px + 100vh); display: block;">
         <header class="top-nav" style="padding-top:20px;">
             <h1>故事广场</h1>
+            <button class="btn-gold btn-home-entry" onclick="goMainNav('#profile/me')">👤 个人主页</button>
         </header>
         <div class="story-grid" id="story-list"></div>
     </div>

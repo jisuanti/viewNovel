@@ -824,11 +824,43 @@ function syncOwnStoriesAuthor() {
     if (changed) saveStories(stories);
 }
 
+// 加载并显示关注/粉丝数。follows 表：follower_id=关注者，following_id=被关注者。
+// 与 openFollowList 的查询条件一致，保证计数与点开列表看到的人数吻合。
+// 同时校准「关注/取消关注」按钮状态——此前按钮文字从未被设置，导致 toggleFollow 误判、重复插入关注记录。
+async function loadFollowCounts(targetId) {
+    const followingEl = document.getElementById('prof-following');
+    const followersEl = document.getElementById('prof-followers');
+    if (!followingEl || !followersEl || !supabaseClient || !targetId) return;
+    const isMe = currentUser && targetId === currentUser.id;
+    try {
+        const queries = [
+            supabaseClient.from('follows').select('following_id').eq('follower_id', targetId), // 关注了多少人
+            supabaseClient.from('follows').select('follower_id').eq('following_id', targetId),  // 被多少人关注
+        ];
+        if (currentUser && !isMe) {
+            queries.push(supabaseClient.from('follows').select('following_id').eq('follower_id', currentUser.id).eq('following_id', targetId)); // 我是否已关注 Ta
+        }
+        const res = await Promise.all(queries);
+        // 仅当还停留在个人主页时更新，避免快速切换页面时串到别处
+        const vp = document.getElementById('view-profile');
+        if (vp && getComputedStyle(vp).display !== 'none') {
+            if (res[0] && !res[0].error) followingEl.innerText = (res[0].data || []).length;
+            if (res[1] && !res[1].error) followersEl.innerText = (res[1].data || []).length;
+            if (res[2] && !res[2].error) {
+                const btn = document.getElementById('btn-follow');
+                if (btn) btn.innerText = ((res[2].data || []).length > 0) ? '取消关注' : '关注';
+            }
+        }
+    } catch(e) { /* 网络/权限异常时保留原值，不打扰用户 */ }
+}
+
 async function renderProfilePage() {
     const parts = window.location.hash.split('/');
     let targetId = parts[1];
     if(targetId === 'me' && currentUser) targetId = currentUser.id;
     if(!targetId) return location.hash = '#workspace';
+
+    loadFollowCounts(targetId);
 
     const isMe = currentUser && targetId === currentUser.id;
     document.getElementById('btn-follow').style.display = (isMe || !currentUser) ? 'none' : 'block';
