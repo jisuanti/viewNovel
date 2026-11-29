@@ -134,7 +134,7 @@ function saveReadProgress() {
     ['left', 'center', 'right'].forEach(pos => {
         const f = document.getElementById('figure-layer-' + pos);
         figures[pos] = (f && f.style.display !== 'none' && f.src)
-            ? { src: f.src, x: Number(f.dataset.figX || 50), scale: Number(f.dataset.figScale || 1) }
+            ? { src: f.src, x: Number(f.dataset.figX || 50), scale: Number(f.dataset.figScale || 1), charId: f.dataset.charId || '' }
             : null;
     });
     const bgmEl = document.getElementById('bgm-player');
@@ -1331,6 +1331,32 @@ function defaultFigureX(pos) {
 function clampFigureX(x) {
     const n = Number(x);
     return Number.isFinite(n) ? Math.max(8, Math.min(92, n)) : 50;
+}
+
+function findFigureCharId(url) {
+    if (!url) return '';
+    const story = getStories().find(s => s.id === playStoryId) || getStories().find(s => s.id === currentManageId) || null;
+    if (!story) return '';
+    for (const c of (story.characters || [])) {
+        if ((c.sprites || []).some(sp => sp && sp.url === url)) return 'c:' + c.id;
+    }
+    return 'u:' + url;
+}
+
+// 同一角色换位置时，旧立绘快速淡出，避免看起来像两个角色
+function hideFigureQuickly(el) {
+    if (!el) return;
+    el.dataset.figSeq = String((Number(el.dataset.figSeq) || 0) + 1); // 取消还没加载完的旧显示
+    const seq = el.dataset.figSeq;
+    el.classList.remove.apply(el.classList, FIGURE_ANIM_CLASSES);
+    el.style.transition = 'opacity 0.12s ease';
+    el.style.opacity = 0;
+    setTimeout(() => {
+        if (el.dataset.figSeq !== seq) return;
+        el.style.display = 'none';
+        el.style.transition = '';
+        delete el.dataset.charId;
+    }, 130);
 }
 
 function applyFigureNodeStyle(el, x, scale) {
@@ -2791,7 +2817,7 @@ function startPlayer(sid, cid) {
     }
 
     document.getElementById('bg-layer').style.backgroundImage = s.bg ? `url('${s.bg}')` : 'none';
-    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; delete f.dataset.figSrc; f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES); } });
+    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; delete f.dataset.figSrc; delete f.dataset.charId; delete f.dataset.figX; delete f.dataset.figScale; f.style.opacity = ''; f.style.transition = ''; f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES); } });
     stopBgmForce();
     stopSfx();
 
@@ -2860,7 +2886,11 @@ function startPlayer(sid, cid) {
                     if (src) {
                         f.src = src;
                         f.style.display = 'block';
-                        if (val && typeof val === 'object') applyFigureNodeStyle(f, val.x, val.scale);
+                        f.style.opacity = 1;
+                        if (val && typeof val === 'object') {
+                            applyFigureNodeStyle(f, val.x, val.scale);
+                            f.dataset.charId = val.charId || '';
+                        }
                     }
                     else { f.style.display = 'none'; }
                 });
@@ -2941,9 +2971,9 @@ function processNode() {
         let pos = n.pos || (n.hide ? 'all' : 'center');
 
         if (action === 'hide') {
-            if (pos === 'all' || pos === 'left') { if(fLeft) { fLeft.style.opacity = 0; setTimeout(() => fLeft.style.display = 'none', 400); } }
-            if (pos === 'all' || pos === 'center') { if(fCenter) { fCenter.style.opacity = 0; setTimeout(() => fCenter.style.display = 'none', 400); } }
-            if (pos === 'all' || pos === 'right') { if(fRight) { fRight.style.opacity = 0; setTimeout(() => fRight.style.display = 'none', 400); } }
+            if (pos === 'all' || pos === 'left') { if(fLeft) { fLeft.style.opacity = 0; setTimeout(() => { fLeft.style.display = 'none'; delete fLeft.dataset.charId; }, 400); } }
+            if (pos === 'all' || pos === 'center') { if(fCenter) { fCenter.style.opacity = 0; setTimeout(() => { fCenter.style.display = 'none'; delete fCenter.dataset.charId; }, 400); } }
+            if (pos === 'all' || pos === 'right') { if(fRight) { fRight.style.opacity = 0; setTimeout(() => { fRight.style.display = 'none'; delete fRight.dataset.charId; }, 400); } }
         } else {
             let targetEl = fCenter;
             if (pos === 'left') targetEl = fLeft;
@@ -2951,8 +2981,17 @@ function processNode() {
             if (targetEl) {
                 applyFigureNodeStyle(targetEl, typeof n.figX === 'number' ? n.figX : defaultFigureX(pos), n.figScale);
                 if (n.img) {
+                    const myCharId = findFigureCharId(n.img);
+                    [fLeft, fCenter, fRight].forEach(other => {
+                        if (!other || other === targetEl) return;
+                        if (other.dataset.charId && other.dataset.charId === myCharId) hideFigureQuickly(other);
+                    });
+                    targetEl.dataset.charId = myCharId;
+                    const mySeq = String((Number(targetEl.dataset.figSeq) || 0) + 1);
+                    targetEl.dataset.figSeq = mySeq;
                     const anim = n.anim || 'fade';
                     const run = () => {
+                        if (targetEl.dataset.figSeq !== mySeq) return; // 已被同角色的新位置取代
                         targetEl.style.display = 'block';
                         targetEl.style.opacity = 1;
                         _applyFigureAnim(targetEl, anim);
