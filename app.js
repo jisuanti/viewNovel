@@ -2808,7 +2808,22 @@ function startPreviewFrom(nodeId) {
 function startPlayer(sid, cid) {
     playStoryId = sid;
     const s = getStories().find(x => x.id === sid);
-    if (!s) return;
+    if (!s) {
+        // 深链/重启后直接进入播放器时，作品数据可能还没从云端拉取
+        if (!window._playLoadRetry) {
+            window._playLoadRetry = true;
+            showToast("正在加载作品…");
+            Promise.resolve().then(() => pullFromCloud()).catch(() => {}).then(() => {
+                window._playLoadRetry = false;
+                if (getStories().some(x => x.id === sid)) { if (location.hash.startsWith('#play/' + sid + '/')) startPlayer(sid, cid); }
+                else { showToast("作品未同步，请检查网络后重试"); location.hash = '#workspace'; }
+            });
+        } else {
+            showToast("作品未同步，请检查网络后重试");
+            location.hash = '#workspace';
+        }
+        return;
+    }
     playChap = (s.chapters || []).find(x => x.id === cid);
     if (!playChap) { showToast("章节不存在"); location.hash = `#detail/${sid}`; return; }
 
@@ -3035,7 +3050,15 @@ function processNode() {
         hist.push({ name: n.type === 'dialogue' ? n.name : '旁白', text: n.text }); updateHist();
 
         if (isSkip) { document.getElementById('dialogue-text').innerText = txt; isTyping = false; document.getElementById('next-indicator').style.display = 'block'; skipT = setTimeout(nextNode, 100); } else typeText();
+        return;
     }
+
+    // 兜底：未识别的节点类型也会给出提示，避免播放器黑屏无响应
+    document.getElementById('textbox-container').style.display = 'block';
+    document.getElementById('char-name').style.display = 'none';
+    document.getElementById('dialogue-text').innerText = "【剧情数据异常：未知节点类型，点击退出】";
+    document.getElementById('next-indicator').style.display = 'none';
+    document.getElementById('textbox-container').onclick = exitPlayer;
 }
 
 function typeText() {
