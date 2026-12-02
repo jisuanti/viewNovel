@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "2.5.0",
-  "url": "https://jisuanti.github.io/viewNovel/Our-Novel-v2.5.0.apk",
-  "notes": "1. 修复应用宝模拟器/横屏下播放器黑屏（导航栏被拉伸遮挡对话框）\n2. 个人主页新增“检查更新”，忽略更新后可手动检查\n3. 进入播放器时自动清理上次残留的遮罩"
+  "versionCode": 13,
+  "versionName": "2.5.1",
+  "url": "https://jisuanti.github.io/viewNovel/Our-Novel-v2.5.1.apk",
+  "notes": "1. 更新弹窗改为应用内玻璃卡片样式（深色＋金色）\n2. 下载进度框同步美化\n3. 个人主页“检查更新”无新版时也会用新弹窗提示"
 }
