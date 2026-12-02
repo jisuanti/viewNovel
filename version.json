@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "2.5.1",
-  "url": "https://jisuanti.github.io/viewNovel/Our-Novel-v2.5.1.apk",
-  "notes": "1. 更新弹窗改为应用内玻璃卡片样式（深色＋金色）\n2. 下载进度框同步美化\n3. 个人主页“检查更新”无新版时也会用新弹窗提示"
+  "versionCode": 14,
+  "versionName": "2.6.0",
+  "url": "https://jisuanti.github.io/viewNovel/Our-Novel-v2.6.0.apk",
+  "notes": "1. 全局液态玻璃视觉重制：深色渐变背景、毛玻璃卡片与金色点缀\n2. 移除全部 emoji，统一为线性图标\n3. 工作台、故事管理、章节列表、节点编辑器、地图与表单统一新主题\n4. 优化无封面作品的占位显示，应用名统一为 Our Novel!"
 }
