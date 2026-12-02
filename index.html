@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>故事工坊</title>
+    <title>Our Novel!</title>
     <link rel="stylesheet" href="./style.css">
     <!-- Supabase：优先 CDN，加载失败自动回退到本地 ./supabase.js（离线可用） -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onerror="this.onerror=null;this.src='./supabase.js';"></script>
@@ -12,8 +12,8 @@
 
     <div id="global-header" style="position:fixed; top:0; left:0; right:0; height:60px; background:rgba(18,18,18,0.85); backdrop-filter:blur(20px); display:flex; justify-content:space-between; align-items:center; padding:0 20px; z-index:9999; border-bottom:1px solid rgba(255,255,255,0.1);">
         <div style="display:flex; align-items:center; gap:15px; cursor:pointer;" onclick="location.hash = '#workspace'">
-            <h2 style="color:#fff; font-size:1.2rem; margin:0;">故事工坊</h2>
-            <span id="cloud-status" style="font-size: 0.8rem; color: rgb(82, 196, 26);">🟢 已连接云端</span>
+            <h2 style="color:#fff; font-size:1.2rem; margin:0; letter-spacing:0.5px;">Our Novel!</h2>
+            <span id="cloud-status" style="font-size: 0.8rem; color: rgb(82, 196, 26);">已连接云端</span>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
             <div id="user-profile-area" style="display: flex; align-items: center; gap: 8px; cursor: pointer;" onclick="location.hash = '#profile/me'" role="button" title="个人主页">
@@ -21,7 +21,7 @@
                 <span id="nav-username" style="color:#fff; font-size:0.9rem;">寒流偏暖</span>
                 <span id="nav-home-label" class="nav-home-label">个人主页 ›</span>
             </div>
-            <button class="glass-btn" id="notif-btn" onclick="openNotifPanel()" style="display: none;">🔔<span id="notif-badge" style="display: none;">0</span></button>
+            <button class="glass-btn" id="notif-btn" onclick="openNotifPanel()" style="display: none;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span id="notif-badge" style="display: none;">0</span></button>
             <button class="glass-btn" id="logout-btn" onclick="handleLogout()" style="display: none; color: rgb(255, 77, 79) !important; border-color: rgba(255,77,79,0.5) !important; padding: 5px 12px; font-size: 0.85rem;">退出登录</button>
             <button class="glass-btn" id="auth-btn" onclick="openAuthModal()" style="display: none;">登录 / 注册</button>
             <div id="nav-switch" class="nav-switch" role="tablist" aria-label="主导航">
@@ -39,10 +39,10 @@
         <header class="top-nav" style="padding-top:20px;">
             <h1>工作台</h1>
             <div style="display:flex; gap:10px; flex-wrap: wrap;">
-                <button class="btn-gold btn-home-entry" onclick="goMainNav('#profile/me')">👤 个人主页</button>
-                <button class="glass-btn" onclick="exportData()">💾 导出备份</button>
+                <button class="btn-gold btn-home-entry" onclick="goMainNav('#profile/me')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg>个人主页</button>
+                <button class="glass-btn" onclick="exportData()"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>导出备份</button>
                 <label class="glass-btn" style="cursor:pointer;">
-                    📂 导入文件 <input type="file" id="import-file" accept=".json" onchange="importData(event)" style="display:none;">
+                    <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M4 3h16"/></svg>导入文件 <input type="file" id="import-file" accept=".json" onchange="importData(event)" style="display:none;">
                 </label>
                 <button class="glass-btn primary" onclick="openCreateStoryModal()">+ 创建新小说</button>
             </div>
@@ -64,13 +64,14 @@
                     </div>
                     <button class="btn-gold" id="btn-follow" style="display:none;" onclick="toggleFollow()">关注</button>
                     <button class="glass-btn" id="btn-edit-profile" style="display:none;" onclick="openProfileModal(false)">编辑资料</button>
+                    <button class="glass-btn" id="btn-check-update" style="display:none;" onclick="manualCheckUpdate()">检查更新</button>
                     <button class="glass-btn" id="btn-profile-logout" style="display:none;" onclick="handleLogout()">退出登录</button>
                 </div>
             </div>
             <h3 style="border-bottom:1px solid #333; padding-bottom:10px; margin-bottom:20px;">Ta 的作品</h3>
             <div id="prof-works-list" class="story-grid" style="padding:0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));"></div>
             <div id="prof-recent-section" style="display:none; margin-top:50px;">
-                <h3 style="border-bottom:1px solid #333; padding-bottom:10px; margin-bottom:20px;">🕒 最近观看</h3>
+                <h3 style="border-bottom:1px solid rgba(255,255,255,.1); padding-bottom:10px; margin-bottom:20px;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>最近观看</h3>
                 <div id="prof-recent-list" class="story-grid" style="padding:0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));"></div>
             </div>
         </div>
@@ -80,7 +81,7 @@
     <div id="view-square" class="view dark-theme active" style="height: calc(-60px + 100vh); display: block;">
         <header class="top-nav" style="padding-top:20px;">
             <h1>故事广场</h1>
-            <button class="btn-gold btn-home-entry" onclick="goMainNav('#profile/me')">👤 个人主页</button>
+            <button class="btn-gold btn-home-entry" onclick="goMainNav('#profile/me')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg>个人主页</button>
         </header>
         <div class="story-grid" id="story-list"></div>
     </div>
@@ -97,10 +98,10 @@
                 <p class="manage-meta" id="manage-meta"></p>
             </div>
             <div class="manage-grid">
-                <div class="manage-card" onclick="goTo('chapters')"><div class="icon">📄</div><h3>章节管理</h3><p>编写小说剧本</p></div>
-                <div class="manage-card" onclick="goTo('characters')"><div class="icon">👥</div><h3>角色管理</h3><p>梳理人物设定</p></div>
-                <div class="manage-card" onclick="goTo('plots')"><div class="icon">🌍</div><h3>情节与地图</h3><p>构建故事与地理</p></div>
-                <div class="manage-card" onclick="goTo('wiki')"><div class="icon">📖</div><h3>百科词条</h3><p>设定世界观资料</p></div>
+                <div class="manage-card" onclick="goTo('chapters')"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4.5h13.5v15H5z"/><path d="M9 4.5v15"/><path d="M12 9h4"/><path d="M12 12.5h4"/></svg></div><h3>章节管理</h3><p>编写小说剧本</p></div>
+                <div class="manage-card" onclick="goTo('characters')"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.5a3 3 0 0 1 0 5.8"/><path d="M18 14.5c2 .7 3 2.6 3 5"/></svg></div><h3>角色管理</h3><p>梳理人物设定</p></div>
+                <div class="manage-card" onclick="goTo('plots')"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.5 2.3 3.8 5.2 3.8 8.5s-1.3 6.2-3.8 8.5c-2.5-2.3-3.8-5.2-3.8-8.5S9.5 5.8 12 3.5z"/></svg></div><h3>情节与地图</h3><p>构建故事与地理</p></div>
+                <div class="manage-card" onclick="goTo('wiki')"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5S9.5 4.5 4 4.5v14c5.5 0 8 2 8 2s2.5-2 8-2v-14c-5.5 0-8 2-8 2z"/><path d="M12 6.5v14"/></svg></div><h3>百科词条</h3><p>设定世界观资料</p></div>
             </div>
             <div class="bottom-bar">
                 <button class="btn-gold" onclick="goTo('edit')">编辑信息</button>
@@ -119,7 +120,7 @@
         <header class="light-nav"><button class="glass-btn" style="color:#666; border-color:#ccc;" onclick="location.hash = '#manage/' + currentManageId">← 返回故事总览</button></header>
         <div class="container">
             <div class="page-header"><h2>章节管理</h2><button class="btn-gold" onclick="openAddChapterModal()">+ 新章节</button></div>
-            <div class="tabs"><span class="active">📄 章节列表</span></div>
+            <div class="tabs"><span class="active">章节列表</span></div>
             <div id="chapter-list" class="list-container"></div>
         </div>
     </div>
@@ -130,21 +131,21 @@
             <button class="glass-btn" style="color:#666; border-color:#ccc;" onclick="location.hash = '#manage/' + currentManageId + '/chapters'">← 返回章节列表</button>
             <span id="node-editor-title" style="font-weight:bold; color:#333; font-size:1.1rem;"></span>
             <div style="flex:1;"></div>
-            <button class="glass-btn" style="background:rgba(252,249,242,0.6); color:#c0a062; border-color:#c0a062;" onclick="autoLayout()">✨ 一键排版</button>
-            <button class="btn-gold" style="padding: 8px 20px; margin-left: 10px;" onclick="previewChapter()">▶️ 预览本章</button>
+            <button class="glass-btn" style="background:rgba(252,249,242,0.6); color:#c0a062; border-color:#c0a062;" onclick="autoLayout()">一键排版</button>
+            <button class="btn-gold" style="padding: 8px 20px; margin-left: 10px;" onclick="previewChapter()">预览本章</button>
         </header>
         
         <div class="node-editor-layout">
             <div class="node-toolbar">
-                <div class="tool-item" onclick="addNode('start')">🚩 入口</div>
-                <div class="tool-item" onclick="addNode('dialogue')">🗨️ 对话</div>
-                <div class="tool-item" onclick="addNode('narration')">📖 旁白</div>
-                <div class="tool-item" onclick="addNode('figure')">🧍 立绘</div>
-                <div class="tool-item" onclick="addNode('bgm')">🎵 BGM</div>
-                <div class="tool-item" onclick="addNode('sfx')">🔊 音效</div> <!-- 新增音效 -->
-                <div class="tool-item" onclick="addNode('illustration')">🖼️ 插图</div>
-                <div class="tool-item" onclick="addNode('branch')">🔀 分支</div>
-                <div class="tool-item" onclick="addNode('end')">🛑 结局</div>
+                <div class="tool-item" onclick="addNode('start')">入口</div>
+                <div class="tool-item" onclick="addNode('dialogue')">对话</div>
+                <div class="tool-item" onclick="addNode('narration')">旁白</div>
+                <div class="tool-item" onclick="addNode('figure')">立绘</div>
+                <div class="tool-item" onclick="addNode('bgm')">BGM</div>
+                <div class="tool-item" onclick="addNode('sfx')">音效</div> <!-- 新增音效 -->
+                <div class="tool-item" onclick="addNode('illustration')">插图</div>
+                <div class="tool-item" onclick="addNode('branch')">分支</div>
+                <div class="tool-item" onclick="addNode('end')">结局</div>
             </div>
             
             <div class="node-canvas-container" id="node-canvas-container">
@@ -163,8 +164,8 @@
                 <button class="btn-gold" onclick="openAddCharacterModal()">+ 新角色</button>
             </div>
             <div class="tabs">
-                <span id="tab-char-list" class="active" onclick="switchCharTab('list')">👥 角色列表</span>
-                <span id="tab-char-graph" onclick="switchCharTab('graph')">🧠 关系图</span>
+                <span id="tab-char-list" class="active" onclick="switchCharTab('list')">角色列表</span>
+                <span id="tab-char-graph" onclick="switchCharTab('graph')">关系图</span>
             </div>
             <div id="char-content-list" class="list-container"></div>
             <div id="char-content-graph" style="display:none;">
@@ -183,8 +184,8 @@
         <div class="container">
             <div class="page-header"><h2>情节与地图</h2><button class="btn-gold" onclick="openAddPlotModal()">+ 新节点</button></div>
             <div class="tabs">
-                <span id="tab-plot-list" class="active" onclick="switchPlotTab('list')">⏳ 时间轴</span>
-                <span id="tab-plot-map" onclick="switchPlotTab('map')">🗺️ 地图编辑器</span>
+                <span id="tab-plot-list" class="active" onclick="switchPlotTab('list')">时间轴</span>
+                <span id="tab-plot-map" onclick="switchPlotTab('map')">地图编辑器</span>
             </div>
             <div id="plot-content-list" class="list-container"></div>
             <div id="plot-content-map" style="display:none;">
@@ -230,7 +231,7 @@
             <div class="form-group"><label>分类标签（用逗号隔开）</label><input type="text" id="edit-tags"></div>
             <div class="form-group">
                 <label>封面图片链接（URL）</label>
-                <p style="color:#c0a062; font-size:0.85rem; margin-bottom:8px;">💡 可在 <a href="https://img.remit.ee/image-to-url" target="_blank" style="color:#0066cc; text-decoration:underline;">https://img.remit.ee/image-to-url</a> 上传图片并获取直链</p>
+                <p style="color:#c0a062; font-size:0.85rem; margin-bottom:8px;">可在 <a href="https://img.remit.ee/image-to-url" target="_blank" style="color:#0066cc; text-decoration:underline;">https://img.remit.ee/image-to-url</a> 上传图片并获取直链</p>
                 <input type="text" id="edit-cover" placeholder="https://...">
             </div>
             <button class="btn-gold" style="width: 120px; padding: 12px;" onclick="saveStoryInfo()">保存修改</button>
@@ -251,24 +252,24 @@
                     <div id="detail-tags" class="tags"></div>
                     <p id="detail-intro" class="intro"></p>
                     <div class="detail-action-row">
-                        <button class="start-btn" id="btn-start" style="background: rgba(255, 255, 255, 0.9); color: #000;">▶️ 继续观看</button>
-                        <button class="glass-btn" id="btn-chapters" style="display: inline-block;">📖 目录</button>
+                        <button class="start-btn" id="btn-start" style="background: rgba(255, 255, 255, 0.9); color: #000;">继续观看</button>
+                        <button class="glass-btn" id="btn-chapters" style="display: inline-block;">目录</button>
                     </div>
                 </div>
             </div>
 
             <div class="detail-bottom-section">
-                <h3 style="margin-bottom:15px; font-weight:normal; color:#aaa;">📖 百科词条</h3>
+                <h3 style="margin-bottom:15px; font-weight:normal; color:#aaa;">百科词条</h3>
                 <div id="detail-wiki-area" style="display:flex; flex-wrap:wrap; gap:15px;"></div>
             </div>
 
             <div class="detail-bottom-section">
-                <h3 style="margin-bottom:15px; font-weight:normal; color:#aaa;">🗺️ 世界观地图 (悬停查看地点)</h3>
+                <h3 style="margin-bottom:15px; font-weight:normal; color:#aaa;">世界观地图 (悬停查看地点)</h3>
                 <div id="detail-map-area" style="position:relative;"></div>
             </div>
 
             <div class="detail-bottom-section">
-                <h3 style="margin-bottom:15px; font-weight:normal; color:#aaa;">🧠 角色关系图</h3>
+                <h3 style="margin-bottom:15px; font-weight:normal; color:#aaa;">角色关系图</h3>
                 <div id="detail-relation-area" class="graph-area" style="background:#1a1a24; border-color:#333;"></div>
             </div>
         </div>
@@ -285,10 +286,10 @@
         <div id="player-top-bar">
             <button class="glass-btn nav-item" onclick="exitPlayer()"><span class="ni">←</span><span class="nl">退出</span></button>
             <div class="right-controls">
-                <button class="glass-btn nav-item" onclick="openBranchHistory()"><span class="ni">⏳</span><span class="nl">回溯</span></button>
-                <button class="glass-btn nav-item" id="btn-auto" onclick="toggleAuto()"><span class="ni">▶</span><span class="nl">自动</span></button>
+                <button class="glass-btn nav-item" onclick="openBranchHistory()"><span class="ni"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/><path d="M12 8v4l3 2"/></svg></span><span class="nl">回溯</span></button>
+                <button class="glass-btn nav-item" id="btn-auto" onclick="toggleAuto()"><span class="ni"><svg class="nav-svg" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><span class="nl">自动</span></button>
                 <button class="glass-btn nav-item" id="btn-skip" onclick="toggleSkip()"><span class="ni">»</span><span class="nl">快进</span></button>
-                <button class="glass-btn nav-item" onclick="toggleHistory()"><span class="ni">🕒</span><span class="nl">历史</span></button>
+                <button class="glass-btn nav-item" onclick="toggleHistory()"><span class="ni"><svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="nl">历史</span></button>
             </div>
         </div>
         <div id="textbox-container" onclick="nextLine()">
@@ -301,7 +302,7 @@
             <div class="glass-confirm-box">
                 <div id="end-content-area"></div>
                 <div class="confirm-actions" style="margin-top: 20px; justify-content: center; flex-wrap: wrap;">
-                    <button class="glass-btn" id="btn-rewind-branch" onclick="openBranchHistory()" style="display:none; min-width: 100px; color:#c0a062 !important; border-color:#c0a062;">⏳ 剧情回溯</button>
+                    <button class="glass-btn" id="btn-rewind-branch" onclick="openBranchHistory()" style="display:none; min-width: 100px; color:#c0a062 !important; border-color:#c0a062;">剧情回溯</button>
                     <button class="glass-btn" onclick="goBackFromEnd()" style="min-width: 100px;">返回详情页</button>
                     <button class="glass-btn" onclick="goHomeFromEnd()" style="min-width: 100px;">返回主界面</button>
                     <button class="btn-gold" id="btn-next-chapter" onclick="goNextChapter()" style="min-width: 100px;">下一章</button>
@@ -348,7 +349,7 @@
             <div style="display:flex; gap:20px; align-items:center; margin-bottom:20px;">
                 <img id="profile-avatar" src="" style="width:80px; height:80px; border-radius:50%; object-fit:cover; border:2px solid #c0a062;">
                 <div style="flex:1;">
-                    <p style="color:#c0a062; font-size:0.85rem; margin-bottom:5px;">💡 可以在 <a href="https://img.remit.ee/image-to-url" target="_blank" style="color:#fff; text-decoration:underline;">这里</a> 上传图片并获取链接</p>
+                    <p style="color:#c0a062; font-size:0.85rem; margin-bottom:5px;">可以在 <a href="https://img.remit.ee/image-to-url" target="_blank" style="color:#fff; text-decoration:underline;">这里</a> 上传图片并获取链接</p>
                     <input type="text" id="profile-avatar-input" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;" placeholder="头像链接 https://...">
                 </div>
             </div>
@@ -370,6 +371,22 @@
             <div class="confirm-actions">
                 <button class="glass-btn" onclick="handleConfirmCancel()">取消</button>
                 <button class="glass-btn danger" id="confirm-ok-btn">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 应用更新弹窗（仅 APK 内由原生调用） -->
+    <div id="app-update-overlay" class="modal-overlay">
+        <div class="glass-modal-box update-modal-box">
+            <div class="update-kicker" id="app-update-kicker">OUR NOVEL · 新版本</div>
+            <div class="update-title">
+                <span id="app-update-title">发现新版本</span>
+                <span class="update-version" id="app-update-version"></span>
+            </div>
+            <div class="update-notes" id="app-update-notes"></div>
+            <div class="update-actions">
+                <button class="glass-btn" id="app-update-later" onclick="dismissAppUpdate()">稍后再说</button>
+                <button class="btn-gold" id="app-update-go" onclick="startAppUpdate()">立即更新</button>
             </div>
         </div>
     </div>

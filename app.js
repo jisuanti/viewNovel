@@ -435,7 +435,7 @@ function renderNotifContent() {
 function openNotifPanel() {
     if (!currentUser) return showToast("请先登录");
     const titleEl = document.getElementById('modal-title');
-    if (titleEl) titleEl.innerText = '🔔 通知';
+    if (titleEl) titleEl.innerText = '通知';
     renderNotifContent();
     const btn = document.getElementById('modal-confirm-btn');
     if (btn) { btn.innerText = '关闭'; btn.onclick = () => closeModal(); }
@@ -568,6 +568,59 @@ function initApp() {
     }
 
     safeBind('confirm-ok-btn', 'onclick', handleConfirmOk);
+
+    safeBind('btn-check-update', 'onclick', manualCheckUpdate);
+    if (window.AndroidBridge && typeof AndroidBridge.checkUpdateManually === 'function') {
+        const b = document.getElementById('btn-check-update');
+        if (b) b.style.display = 'inline-block';
+    }
+}
+
+function manualCheckUpdate() {
+    if (window.AndroidBridge && typeof AndroidBridge.checkUpdateManually === 'function') {
+        AndroidBridge.checkUpdateManually();
+    }
+}
+
+// ===== 应用更新弹窗（APK 原生调用） =====
+function showAppUpdateDialog(info) {
+    info = info || {};
+    window._appUpdateInfo = info;
+    const ov = document.getElementById('app-update-overlay');
+    if (!ov) return;
+    const latest = !!info.latest;
+    const kicker = document.getElementById('app-update-kicker');
+    const title = document.getElementById('app-update-title');
+    const ver = document.getElementById('app-update-version');
+    const notes = document.getElementById('app-update-notes');
+    const go = document.getElementById('app-update-go');
+    const later = document.getElementById('app-update-later');
+    if (kicker) kicker.innerText = latest ? 'OUR NOVEL · 已是最新' : 'OUR NOVEL · 新版本';
+    if (title) title.innerText = latest ? '已是最新版本' : '发现新版本';
+    if (ver) ver.innerText = info.versionName ? ('v' + info.versionName) : '';
+    if (notes) notes.innerText = info.notes || '有新版本可用，建议更新以获得最新功能与修复。';
+    if (go) go.style.display = latest ? 'none' : '';
+    if (later) later.innerText = latest ? '关闭' : '稍后再说';
+    ov.classList.add('active');
+}
+
+function dismissAppUpdate() {
+    const ov = document.getElementById('app-update-overlay');
+    if (ov) ov.classList.remove('active');
+    const info = window._appUpdateInfo || {};
+    if (!info.latest && info.versionCode && window.AndroidBridge
+        && typeof AndroidBridge.dismissUpdate === 'function') {
+        AndroidBridge.dismissUpdate(Number(info.versionCode));
+    }
+}
+
+function startAppUpdate() {
+    const info = window._appUpdateInfo || {};
+    const ov = document.getElementById('app-update-overlay');
+    if (ov) ov.classList.remove('active');
+    if (info.url && window.AndroidBridge && typeof AndroidBridge.downloadUpdate === 'function') {
+        AndroidBridge.downloadUpdate(info.url);
+    }
 }
 
 function getDefaultStory() {
@@ -583,7 +636,7 @@ async function checkSession() {
         if (session) { currentUser = session.user; }
 
         const statusEl = document.getElementById('cloud-status');
-        if(statusEl) { statusEl.innerText = '🟢 已连接云端'; statusEl.style.color = '#52c41a'; }
+        if(statusEl) { statusEl.innerText = '已连接云端'; statusEl.style.color = '#52c41a'; }
 
         try {
             const { data: profiles } = await supabaseClient.from('profiles').select('*');
@@ -595,7 +648,7 @@ async function checkSession() {
         await pullFromCloud();
     } catch(e) {
         const statusEl = document.getElementById('cloud-status');
-        if(statusEl) statusEl.innerText = '🔴 连接失败';
+        if(statusEl) statusEl.innerText = '连接失败';
     }
 }
 
@@ -623,7 +676,7 @@ async function renderHcaptchaWidget() {
     container.style.display = 'flex';
     container.innerHTML = '';
     const hc = await loadHcaptcha();
-    if (!hc || !hc.render) { showToast('❌ 人机验证加载失败，请检查网络后重试'); return; }
+    if (!hc || !hc.render) { showToast('人机验证加载失败，请检查网络后重试'); return; }
     window._captchaToken = '';
     try {
         _hcaptchaWidgetId = hc.render('#hcaptcha-widget', {
@@ -651,13 +704,13 @@ async function handleAuth(type) {
     const email = (document.getElementById('auth-email').value || '').trim();
     const password = document.getElementById('auth-password').value || '';
     if(!email || !password) return showToast("请填写完整的邮箱和密码");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast("❌ 邮箱格式不正确");
-    if (password.length < 6) return showToast("❌ 密码至少需要 6 位");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast("邮箱格式不正确");
+    if (password.length < 6) return showToast("密码至少需要 6 位");
 
     let captchaToken = '';
     if (HCAPTCHA_SITEKEY) {
         captchaToken = (window._captchaToken || '') || (window.hcaptcha && _hcaptchaWidgetId != null ? window.hcaptcha.getResponse(_hcaptchaWidgetId) : '');
-        if (!captchaToken) { showToast('🤖 请先完成人机验证'); return; }
+        if (!captchaToken) { showToast('请先完成人机验证'); return; }
     }
     const authOptions = HCAPTCHA_SITEKEY ? { captchaToken } : {};
 
@@ -668,7 +721,7 @@ async function handleAuth(type) {
         if (res.error) throw res.error;
 
         if (type === 'signup' && res.data && !res.data.session) {
-            showToast("✅ 注册成功！请前往邮箱点击验证链接后再登录");
+            showToast("注册成功！请前往邮箱点击验证链接后再登录");
             document.getElementById('auth-overlay').classList.remove('active');
             return;
         }
@@ -685,12 +738,12 @@ async function handleAuth(type) {
     } catch(e) {
         console.error("Auth error:", e);
         const msg = (e && e.message) || String(e);
-        if (msg.includes('Failed to fetch') || msg.toLowerCase().includes('network')) showToast("❌ 网络连接失败！请检查网络或开启代理/VPN");
-        else if (msg.includes('Invalid login credentials')) showToast("❌ 邮箱或密码错误，或账号尚未注册");
-        else if (msg.includes('Email not confirmed')) showToast("❌ 邮箱尚未验证，请先到邮箱点击验证链接");
-        else if (msg.includes('already registered') || msg.includes('User already registered')) showToast("❌ 该邮箱已注册，请直接登录");
-        else if (/captcha/i.test(msg)) showToast('🤖 人机验证失败，请重试');
-        else showToast("❌ 操作失败：" + msg);
+        if (msg.includes('Failed to fetch') || msg.toLowerCase().includes('network')) showToast("网络连接失败！请检查网络或开启代理/VPN");
+        else if (msg.includes('Invalid login credentials')) showToast("邮箱或密码错误，或账号尚未注册");
+        else if (msg.includes('Email not confirmed')) showToast("邮箱尚未验证，请先到邮箱点击验证链接");
+        else if (msg.includes('already registered') || msg.includes('User already registered')) showToast("该邮箱已注册，请直接登录");
+        else if (/captcha/i.test(msg)) showToast('人机验证失败，请重试');
+        else showToast("操作失败：" + msg);
     } finally {
         if (HCAPTCHA_SITEKEY && window.hcaptcha && _hcaptchaWidgetId != null) {
             try { window.hcaptcha.reset(_hcaptchaWidgetId); } catch (err) {}
@@ -754,7 +807,7 @@ function openProfileModal(isForced = false) {
     const cancelBtn = document.getElementById('profile-cancel-btn');
 
     if (isForced) {
-        titleEl.innerText = '🎉 欢迎加入！请完善您的资料';
+        titleEl.innerText = '欢迎加入！请完善您的资料';
         cancelBtn.style.display = 'none';
     } else {
         titleEl.innerText = '编辑个人资料';
@@ -798,7 +851,7 @@ async function saveProfile() {
             document.getElementById('profile-overlay').classList.remove('active');
         } catch (e) {
             console.error("保存资料失败:", e);
-            showToast("❌ 保存失败：" + (e.message || '请检查网络或数据库权限'));
+            showToast("保存失败：" + (e.message || '请检查网络或数据库权限'));
             return; 
         }
     }
@@ -897,7 +950,7 @@ async function renderProfilePage() {
     const works = localStoriesCache.filter(s => (s.user_id === targetId && s.status === 'public') || (isMe && s.user_id === targetId));
     document.getElementById('prof-works-list').innerHTML = works.map(s => `
         <div class="story-card" onclick="location.hash = '#detail/${s.id}'">
-            <img src="${s.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}">
+            <img src="${s.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}" onerror="this.closest('.story-card').classList.add('no-cover');this.remove()">
             <div class="card-info"><h3>${escapeHtml(s.title)}</h3><p>${s.status === 'public' ? '公开' : '私密'}</p></div>
         </div>
     `).join('') || '<div style="color:#888;">暂无作品</div>';
@@ -930,10 +983,10 @@ async function renderProfilePage() {
                 if (!story) return ''; 
                 return `
                 <div class="story-card" onclick="resumeFromProfile('${rp.storyId}')" style="position:relative;">
-                    <img src="${story.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}">
+                    <img src="${story.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}" onerror="this.closest('.story-card').classList.add('no-cover');this.remove()">
                     <div class="card-info">
                         <h3 style="font-size:1rem;">${escapeHtml(story.title)}</h3>
-                        <p style="color:#c0a062; font-size:0.8rem;">📖 ${escapeHtml(rp.chapterTitle || '未知章节')}</p>
+                        <p style="color:#c0a062; font-size:0.8rem;">${escapeHtml(rp.chapterTitle || '未知章节')}</p>
                         <p style="color:#666; font-size:0.7rem; margin-top:4px;">${formatTime(rp.timestamp)}</p>
                     </div>
                 </div>
@@ -977,7 +1030,7 @@ async function uploadToCloud(storyId) {
     const story = localStoriesCache.find(s => s.id === storyId); if (!story) return;
 
     const dataSize = new Blob([JSON.stringify(story)]).size;
-    if (dataSize > 4 * 1024 * 1024) return showToast("❌ 作品数据过大(超过4MB)，请减少节点里的本地图片或BGM！");
+    if (dataSize > 4 * 1024 * 1024) return showToast("作品数据过大(超过4MB)，请减少节点里的本地图片或BGM！");
 
     const p = globalProfilesCache[currentUser.id];
     story.author        = (p && p.username)   ? p.username   : (safeGetLocal('user_name_'   + currentUser.id) || '未命名用户');
@@ -998,9 +1051,9 @@ async function uploadToCloud(storyId) {
         showToast("已发布到云端");
     } catch(e) { 
         console.error(e);
-        if (e.message.includes('Failed to fetch')) showToast("❌ 网络连接失败！请检查网络或开启代理");
-        else if (e.message.includes('row-level security')) showToast("❌ 权限不足：请在Supabase允许修改stories表");
-        else showToast("❌ 上传失败：" + e.message); 
+        if (e.message.includes('Failed to fetch')) showToast("网络连接失败！请检查网络或开启代理");
+        else if (e.message.includes('row-level security')) showToast("权限不足：请在Supabase允许修改stories表");
+        else showToast("上传失败：" + e.message); 
     }
 }
 
@@ -1185,7 +1238,7 @@ function renderWorkspace() {
 
         let uploadBtn = '';
         if (isMine || isUnbound) {
-            if (currentUser) { uploadBtn = `<button class="btn-gold" style="position:absolute; bottom:10px; right:10px; font-size:0.8rem; padding:5px 10px;" onclick="event.stopPropagation(); uploadToCloud('${s.id}')">☁️ ${isUnbound?'绑定并发布':'更新'}</button>`; }
+            if (currentUser) { uploadBtn = `<button class="btn-gold" style="position:absolute; bottom:10px; right:10px; font-size:0.8rem; padding:5px 10px;" onclick="event.stopPropagation(); uploadToCloud('${s.id}')">${isUnbound?'绑定并发布':'更新'}</button>`; }
             else { uploadBtn = `<button class="btn-gold" style="position:absolute; bottom:10px; right:10px; font-size:0.8rem; padding:5px 10px; background:#666;" onclick="event.stopPropagation(); showToast('请先登录');">登录后发布</button>`; }
         }
 
@@ -1193,7 +1246,7 @@ function renderWorkspace() {
         const targetHash = canManage ? `#manage/${s.id}` : `#detail/${s.id}`;
         return `
         <div class="story-card" style="position:relative;" onclick="location.hash = '${targetHash}'">
-            <img src="${s.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}">
+            <img src="${s.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}" onerror="this.closest('.story-card').classList.add('no-cover');this.remove()">
             <div class="card-info"><h3>${escapeHtml(s.title)} ${syncStatus}</h3><p>作者：${escapeHtml(au.name)}</p></div>
             ${uploadBtn}
         </div>`;
@@ -1208,7 +1261,7 @@ function renderSquare() {
             const au = displayAuthorOf(s);
             return `
             <div class="story-card" onclick="location.hash = '#detail/${s.id}'">
-                <img src="${s.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}">
+                <img src="${s.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}" onerror="this.closest('.story-card').classList.add('no-cover');this.remove()">
                 <div class="card-info"><h3>${escapeHtml(s.title)}</h3><p>作者：${escapeHtml(au.name)}</p></div>
             </div>`;
         }).join('') || '<div style="color:#888; padding:50px;">广场空空如也，快去发布你的作品吧！</div>';
@@ -1282,7 +1335,7 @@ function renderManageSubPage(page) {
                     <p style="color:#888;font-size:0.85rem;margin-top:5px;">立绘：${(c.sprites||[]).length} 张</p>
                 </div>
                 <div class="list-item-actions">
-                    <button class="text-btn" onclick="openSpriteManager('${c.id}')">🖼️ 立绘</button>
+                    <button class="text-btn" onclick="openSpriteManager('${c.id}')">立绘</button>
                     <button class="text-btn" style="color:#d9534f; margin-left:10px;" onclick="deleteItem('characters', '${c.id}')">删除</button>
                 </div>
             </div>
@@ -1513,7 +1566,7 @@ function renderSpriteManager() {
                 <div class="form-group">
                     <label>图片链接（URL）</label>
                     <p style="color:#c0a062; font-size:0.8rem; margin-bottom:6px;">
-                        💡 可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链
+                        可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链
                     </p>
                     <input type="text" id="sprite-url-input" placeholder="https://...">
                 </div>
@@ -1522,7 +1575,7 @@ function renderSpriteManager() {
                     <input type="file" id="sprite-file-input" accept="image/*" style="width:100%;">
                 </div>
                 <div id="sprite-preview-area" style="text-align:center; margin:10px 0; min-height:0;"></div>
-                <button class="btn-gold" style="width:100%; padding:10px;" onclick="addSprite()">➕ 添加立绘</button>
+                <button class="btn-gold" style="width:100%; padding:10px;" onclick="addSprite()">添加立绘</button>
             </div>
         </div>
     `;
@@ -1643,7 +1696,7 @@ function renderDetail(id) {
             if (isUnlocked) {
                 area.innerHTML += `<div style="background:#1e1e24; border:1px solid #333; border-radius:8px; padding:15px; min-width:200px; flex:1 1 200px;"><h4 style="color:#c0a062; margin-bottom:8px;">${escapeHtml(w.term)}</h4><p style="color:#ccc; font-size:0.9rem; line-height:1.5;">${escapeHtml(w.content)}</p></div>`;
             } else {
-                area.innerHTML += `<div style="background:#111; border:1px dashed #333; border-radius:8px; padding:15px; min-width:200px; flex:1 1 200px; display:flex; align-items:center; justify-content:center; color:#666;">🔒 阅读特定章节后解锁</div>`;
+                area.innerHTML += `<div style="background:#111; border:1px dashed #333; border-radius:8px; padding:15px; min-width:200px; flex:1 1 200px; display:flex; align-items:center; justify-content:center; color:#666;">阅读特定章节后解锁</div>`;
             }
         });
     }
@@ -1658,7 +1711,7 @@ function renderDetail(id) {
                 onmouseenter="showMapTooltip(this, '${escapeHtml(p.title).replace(/'/g, "\\'")}', '${escapeHtml(p.desc||'').replace(/'/g, "\\'")}')"
                 onmouseleave="hideMapTooltip(this)"
                 onclick="event.stopPropagation(); showMapTooltip(this, '${escapeHtml(p.title).replace(/'/g, "\\'")}', '${escapeHtml(p.desc||'').replace(/'/g, "\\'")}')">
-                <div style="font-size:24px;">📍</div>
+                <div class="map-pin-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10z"/><circle cx="12" cy="11" r="2.2"/></svg></div>
             </div>`;
         });
         mapArea.innerHTML = gridHtml;
@@ -1691,7 +1744,7 @@ function renderDetail(id) {
     } else {
         const pts = getResumePoints();
         const rp = pts[story.id];
-        btn.innerText = (rp && rp.chapterId && rp.nodeId) ? "▶️ 继续观看" : "开始观看";
+        btn.innerText = (rp && rp.chapterId && rp.nodeId) ? "继续观看" : "开始观看";
         btn.style.background = "#fff";
         btn.onclick = () => startStoryFromDetail(story);
         if (btnChapters) {
@@ -1791,14 +1844,14 @@ function openChapterList(story) {
                 <div style="display:flex; align-items:center; padding:14px 10px; border-bottom:1px solid #333; cursor:pointer; transition:0.2s;" onmouseover="this.style.background='rgba(192,160,98,0.15)'" onmouseout="this.style.background=''" onclick="jumpToChapter('${story.id}', '${c.id}')">
                     <span style="color:#888; margin-right:15px; min-width:30px; font-family: monospace;">${String(i+1).padStart(2, '0')}.</span>
                     <span style="flex:1; color:#fff; word-break:break-word;">${escapeHtml(c.title)}${badge}</span>
-                    <span style="color:#c0a062; font-size:1.1rem; margin-left:10px;">▶</span>
+                    <span style="color:#c0a062; font-size:1.1rem; margin-left:10px;"></span>
                 </div>
             `;
         });
     }
     html += '</div>';
 
-    openModal("📖 目录", html, () => {});
+    openModal("目录", html, () => {});
     const btn = document.getElementById('modal-confirm-btn');
     if (btn) btn.innerText = '关闭';
 }
@@ -1898,18 +1951,18 @@ function renderNodeEditor() {
             let action = node.action || (node.hide ? 'hide' : 'show');
             let pos = node.pos || (node.hide ? 'all' : 'center');
             const posText = pos === 'left' ? '左侧' : (pos === 'right' ? '右侧' : (pos === 'all' ? '全部' : '居中'));
-            content = action === 'hide' ? `🧍 隐藏立绘(${posText})` : `🧍 显示立绘(${posText}): ${node.img ? '已设置' : '未设置'}`;
+            content = action === 'hide' ? `隐藏立绘(${posText})` : `显示立绘(${posText}): ${node.img ? '已设置' : '未设置'}`;
         }
-        else if (node.type === 'bgm') content = node.bgm ? (node.bgm.startsWith('http') ? `🔗 BGM: 云端` : `🎵 BGM: 本地`) : `🔇 BGM: 停止`;
-        else if (node.type === 'sfx') content = node.stop ? `🔇 音效: 停止` : (node.sfx ? `🔊 音效: 已设置` : `🔊 音效: 未设置`);
-        else if (node.type === 'illustration') content = `🖼️ 背景: ${node.hide ? '清空' : (node.img ? '已设置' : '未设置')}`;
+        else if (node.type === 'bgm') content = node.bgm ? (node.bgm.startsWith('http') ? `BGM: 云端` : `BGM: 本地`) : `BGM: 停止`;
+        else if (node.type === 'sfx') content = node.stop ? `音效: 停止` : (node.sfx ? `音效: 已设置` : `音效: 未设置`);
+        else if (node.type === 'illustration') content = `背景: ${node.hide ? '清空' : (node.img ? '已设置' : '未设置')}`;
         else if (node.type === 'branch') {
-            content = `<div style="color:#c0a062; font-weight:bold;">🔀 分支 (${node.options.length}项)：</div><div style="font-size:0.8rem; margin-top:5px;">`;
-            node.options.forEach((opt, i) => { content += `${String.fromCharCode(65+i)}: ${escapeHtml(opt.text)} ${opt.reqVars ? '🔒' : ''}${opt.nextEntry ? ` ➡️[${escapeHtml(opt.nextEntry)}]` : ''}<br>`; });
+            content = `<div style="color:#c0a062; font-weight:bold;">分支 (${node.options.length}项)：</div><div style="font-size:0.8rem; margin-top:5px;">`;
+            node.options.forEach((opt, i) => { content += `${String.fromCharCode(65+i)}: ${escapeHtml(opt.text)} ${opt.reqVars ? '' : ''}${opt.nextEntry ? ` [${escapeHtml(opt.nextEntry)}]` : ''}<br>`; });
             content += `</div>`;
         }
-        else if (node.type === 'end') content = `🛑 结局: ${node.text ? escapeHtml(node.text.substring(0, 10)) + '...' : '未命名'}`;
-        else if (node.type === 'start') content = `🚩 开始${node.entryKey ? ` [${escapeHtml(node.entryKey)}]` : ''}`;
+        else if (node.type === 'end') content = `结局: ${node.text ? escapeHtml(node.text.substring(0, 10)) + '...' : '未命名'}`;
+        else if (node.type === 'start') content = `开始${node.entryKey ? ` [${escapeHtml(node.entryKey)}]` : ''}`;
         else content = '开始';
 
         let errs = [];
@@ -1945,7 +1998,7 @@ function renderNodeEditor() {
 
         let errIcon = errs.length > 0 ? `<div style="position:absolute; top:-10px; right:-10px; background:#ff4d4f; color:#fff; border-radius:50%; width:20px; height:20px; display:flex; justify-content:center; align-items:center; font-size:14px; z-index:10; pointer-events: none; box-shadow:0 2px 5px rgba(0,0,0,0.3);" title="${errs.join('，')}">!</div>` : '';
 
-        const headerText = `${node.type.toUpperCase()}${node.entryKey ? ` <span style="color:#c0a062; font-size:0.75rem; font-weight:normal;">🚩[${escapeHtml(node.entryKey)}]</span>` : ''}`;
+        const headerText = `${node.type.toUpperCase()}${node.entryKey ? ` <span style="color:#c0a062; font-size:0.75rem; font-weight:normal;">[${escapeHtml(node.entryKey)}]</span>` : ''}`;
         div.innerHTML = `${errIcon}<div class="graph-node-header"><span>${headerText}</span><span class="node-del-btn" style="cursor:pointer;color:red;padding:0 5px;" onclick="deleteNode(event, '${node.id}')">×</span></div><div class="graph-node-body" onclick="editNode('${node.id}')">${content}</div>${inPort}${outPort}`;
         canvas.appendChild(div);
 
@@ -1991,9 +2044,9 @@ function renderNodeEditor() {
 
     const titleEl = document.getElementById('node-editor-title');
     if (totalErrors > 0) {
-        titleEl.innerHTML = `${escapeHtml(chapter.title || '未命名章节')} <span style="color:#ff4d4f; font-size:0.85rem; margin-left:10px; font-weight:normal;">⚠️ 发现 ${totalErrors} 个连线错误</span>`;
+        titleEl.innerHTML = `${escapeHtml(chapter.title || '未命名章节')} <span style="color:#ff4d4f; font-size:0.85rem; margin-left:10px; font-weight:normal;">发现 ${totalErrors} 个连线错误</span>`;
     } else {
-        titleEl.innerHTML = `${escapeHtml(chapter.title || '未命名章节')} <span style="color:#52c41a; font-size:0.85rem; margin-left:10px; font-weight:normal;">✅ 结构正常</span>`;
+        titleEl.innerHTML = `${escapeHtml(chapter.title || '未命名章节')} <span style="color:#52c41a; font-size:0.85rem; margin-left:10px; font-weight:normal;">结构正常</span>`;
     }
 
     drawEdges(chapter.edges); bindPorts(chapter);
@@ -2147,7 +2200,7 @@ function editNode(id) {
     if (node.type === 'start') {
         const html = `
             <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
-                💡 <b>跨章伏笔</b>：给这个入口起一个标签（例如「分支A」「拿到钥匙」）。玩家在上一章（或任意更早章节）的分支选项里填相同的「下一章入口标签」后，进入本章时会自动从对应入口开始。<br>
+                <b>跨章伏笔</b>：给这个入口起一个标签（例如「分支A」「拿到钥匙」）。玩家在上一章（或任意更早章节）的分支选项里填相同的「下一章入口标签」后，进入本章时会自动从对应入口开始。<br>
                 留空 = 默认入口（玩家没选过特定分支时走这里）。
             </p>
             <div class="form-group">
@@ -2183,7 +2236,7 @@ function editNode(id) {
         if (node.type === 'dialogue' || node.type === 'narration') {
             html += `
                 <div class="form-group" style="border-top:1px dashed #444; padding-top:15px;">
-                    <label style="color:#c0a062;">🚩 入口标签（可选，用于跨章伏笔）</label>
+                    <label style="color:#c0a062;">入口标签（可选，用于跨章伏笔）</label>
                     <input type="text" id="e-node-entrykey" value="${escapeHtml(node.entryKey||'')}" placeholder="例如：分支A、拿到钥匙">
                     <p style="font-size:0.75rem; color:#888; margin-top:5px;">
                         在上一章的分支选项里填相同的「下一章入口标签」，玩家选该分支后，后续任意章节都会从这个节点开始（直到被新的分支选择覆盖）。
@@ -2199,7 +2252,7 @@ function editNode(id) {
         (story.characters || []).forEach(c => { (c.sprites || []).forEach(sp => { allSprites.push({ charName: c.name, spriteName: sp.name, url: sp.url }); }); });
         const options = allSprites.length ? allSprites.map(sp => { const safeUrl = (sp.url || '').replace(/"/g, '&quot;'); const selected = sp.url === node.img ? 'selected' : ''; return `<option value="${safeUrl}" ${selected}>${escapeHtml(sp.charName)} - ${escapeHtml(sp.spriteName)}</option>`; }).join('') : '';
         html = `
-            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">💡 提示：同屏多人只需添加多个"显示立绘"节点（用不同槽位）；想让某人单独退场，选"隐藏立绘"并指定槽位即可。</p>
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">提示：同屏多人只需添加多个"显示立绘"节点（用不同槽位）；想让某人单独退场，选"隐藏立绘"并指定槽位即可。</p>
             <div class="form-group"><label>操作动作</label><select id="e-node-figure-action" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;" onchange="toggleFigureNodeImgArea(this.value === 'show');"><option value="show" ${action === 'show' ? 'selected' : ''}>显示 / 更新立绘</option><option value="hide" ${action === 'hide' ? 'selected' : ''}>隐藏 / 退场立绘</option></select></div>
             <div class="form-group"><label>立绘槽位（同屏多人请用不同槽位）</label><select id="e-node-figure-pos" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="center" ${pos === 'center' ? 'selected' : ''}>中间</option><option value="left" ${pos === 'left' ? 'selected' : ''}>左侧</option><option value="right" ${pos === 'right' ? 'selected' : ''}>右侧</option><option value="all" ${pos === 'all' ? 'selected' : ''}>全部位置</option></select></div>
             <div id="e-node-figure-img-area" style="display: ${action === 'show' ? 'block' : 'none'};">
@@ -2209,7 +2262,7 @@ function editNode(id) {
                         <div class="fig-stage-bg" id="fig-stage-bg"></div>
                         <img class="fig-stage-img" id="fig-stage-img" alt="立绘预览" draggable="false">
                         <div class="fig-stage-hint">按住立绘左右拖动</div>
-                        <button type="button" class="fig-stage-preview" onclick="previewFigureNodeAnim()">▶ 预览</button>
+                        <button type="button" class="fig-stage-preview" onclick="previewFigureNodeAnim()">预览</button>
                         <div class="fig-stage-mask"><span>对话框遮挡区域</span></div>
                     </div>
                     <div class="fig-stage-row">
@@ -2236,7 +2289,7 @@ function editNode(id) {
                 <div class="form-group"><label>从角色立绘中选择</label><select id="e-node-sprite-select" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="">-- 不选择（手动填 URL）--</option>${options}</select>${allSprites.length ? '' : '<p style="color:#888;font-size:0.8rem;margin-top:5px;">还没有立绘，请先到「角色管理 → 立绘」中添加</p>'}</div>
                 <div class="form-group">
                     <label>或填写图片链接</label>
-                    <p style="color:#c0a062; font-size:0.8rem; margin-bottom:6px;">💡 可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链</p>
+                    <p style="color:#c0a062; font-size:0.8rem; margin-bottom:6px;">可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链</p>
                     <input type="text" id="e-node-img" value="${escapeHtml(node.img||'')}" oninput="updateFigureStageImg(this.value)">
                 </div>
             </div>
@@ -2249,7 +2302,7 @@ function editNode(id) {
             </label>
             <div class="form-group">
                 <label>图片链接</label>
-                <p style="color:#c0a062; font-size:0.8rem; margin-bottom:6px;">💡 可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链</p>
+                <p style="color:#c0a062; font-size:0.8rem; margin-bottom:6px;">可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链</p>
                 <input type="text" id="e-node-img" value="${escapeHtml(node.img||'')}" oninput="const i=document.getElementById('preview-img'); i.src=this.value; i.style.display=this.value?'block':'none';">
                 <div style="text-align:center;margin-top:10px;"><img id="preview-img" src="${escapeHtml(node.img||'')}" style="max-width:100%; max-height:150px; display:${node.img?'block':'none'}; margin:0 auto;"></div>
             </div>
@@ -2265,7 +2318,7 @@ function editNode(id) {
     else if (node.type === 'sfx') {
         const volPct = Math.round((typeof node.vol === 'number' ? node.vol : 1) * 100);
         html = `
-            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">💡 播放到该节点时触发音效，可与 BGM 同时播放。适合「门响、脚步、惊呼」等瞬时音效；勾选循环可做环境音。</p>
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">播放到该节点时触发音效，可与 BGM 同时播放。适合「门响、脚步、惊呼」等瞬时音效；勾选循环可做环境音。</p>
             <div class="form-group"><label>上传音效文件</label><input type="file" id="e-node-sfx-file" accept="audio/*" style="width:100%;"></div>
             <div class="form-group"><label>或填音频直链</label><input type="text" id="e-node-sfx" value="${escapeHtml(node.sfx||'')}" placeholder="https://... .mp3 / .wav"></div>
             <div class="form-group"><label>音量：<span id="e-node-sfx-vol-val">${volPct}%</span></label><input type="range" id="e-node-sfx-vol" min="0" max="100" value="${volPct}" style="width:100%;" oninput="document.getElementById('e-node-sfx-vol-val').innerText=this.value+'%';"></div>
@@ -2276,7 +2329,7 @@ function editNode(id) {
     else if (node.type === 'branch') {
         html = `
             <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">
-                💡 提示：可以添加任意数量的选项。「要求条件」需与解锁节点里填写的内容完全一致。<br>
+                提示：可以添加任意数量的选项。「要求条件」需与解锁节点里填写的内容完全一致。<br>
                 「下一章入口标签」用于<b>跨章伏笔</b>：填了之后，玩家选这个选项后，<b>后续任意章节</b>都会从对应标签的入口节点进入，直到被新的分支选择覆盖。
             </p>
             <div id="branch-opt-list" style="margin-bottom:15px;"></div>
@@ -2361,10 +2414,10 @@ function editNode(id) {
                         const { data, error } = await supabaseClient.storage.from('audio').upload(`bgm_${Date.now()}_${safeFileName}`, file);
                         if (error) throw error;
                         n.bgm = supabaseClient.storage.from('audio').getPublicUrl(data.path).data.publicUrl;
-                        showToast("✅ BGM 上传成功");
+                        showToast("BGM 上传成功");
                     } catch (e) {
                         console.error("BGM upload failed:", e);
-                        showToast("❌ BGM 上传失败：" + (e.message || '请检查 Supabase storage 桶 "audio" 是否存在且为 public'));
+                        showToast("BGM 上传失败：" + (e.message || '请检查 Supabase storage 桶 "audio" 是否存在且为 public'));
                         return false;
                     }
                 } else {
@@ -2395,9 +2448,9 @@ function editNode(id) {
                 try {
                     n.sfx = await _uploadAudioAsset(fileInput.files[0]);
                     n.stop = false;
-                    showToast("✅ 音效已保存");
+                    showToast("音效已保存");
                 } catch (e) {
-                    showToast("❌ 音效保存失败：" + (e.message || e));
+                    showToast("音效保存失败：" + (e.message || e));
                     return false;
                 }
             } else if (urlInput && urlInput.value.trim()) {
@@ -2448,7 +2501,7 @@ function autoLayout() {
         ch.nodes[0].y = 150;
         saveStories(getStories());
         renderNodeEditor();
-        showToast("✨ 排版完成");
+        showToast("排版完成");
         return;
     }
 
@@ -2574,7 +2627,7 @@ function autoLayout() {
 
     saveStories(getStories());
     renderNodeEditor();
-    showToast("✨ 排版完成");
+    showToast("排版完成");
 }
 
 // ================= 新建与管理 =================
@@ -2739,15 +2792,15 @@ function previewChapter() {
             entries.push({
                 nodeId: n.id,
                 label: n.entryKey
-                    ? `🚩 开始 · [${n.entryKey}]`
-                    : '🚩 默认入口（无标签开始）'
+                    ? `开始 · [${n.entryKey}]`
+                    : '默认入口（无标签开始）'
             });
         } else if ((n.type === 'dialogue' || n.type === 'narration') && n.entryKey) {
             const textPreview = (n.text || '').substring(0, 24);
             const more = (n.text || '').length > 24 ? '...' : '';
             entries.push({
                 nodeId: n.id,
-                label: `🚩 [${n.entryKey}] ${n.type === 'dialogue' ? (n.name || '角色') : '旁白'}：${textPreview}${more}`
+                label: `[${n.entryKey}] ${n.type === 'dialogue' ? (n.name || '角色') : '旁白'}：${textPreview}${more}`
             });
         }
     });
@@ -2767,7 +2820,7 @@ function previewChapter() {
 
     let html = `
         <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
-            💡 本章有 <b>${entries.length}</b> 个可能的入口（多个开始节点，或带入口标签的节点）。
+            本章有 <b>${entries.length}</b> 个可能的入口（多个开始节点，或带入口标签的节点）。
             请选择从哪个入口开始预览。<br>
             <span style="color:#888;">本次预览不会影响读者的真实进度和分支走向。</span>
         </p>
@@ -2784,7 +2837,7 @@ function previewChapter() {
     });
     html += `</div>`;
 
-    document.getElementById('modal-title').innerText = '▶ 选择预览入口';
+    document.getElementById('modal-title').innerText = '选择预览入口';
     document.getElementById('modal-content').innerHTML = html;
     const btn = document.getElementById('modal-confirm-btn');
     btn.innerText = '关闭';
@@ -2807,6 +2860,13 @@ function startPreviewFrom(nodeId) {
 // ================= 播放器核心 =================
 function startPlayer(sid, cid) {
     playStoryId = sid;
+    // 清理上一次播放残留的遮罩/选择/历史面板，避免重进播放器时被整屏盖住
+    const _endOv = document.getElementById('chapter-end-overlay');
+    if (_endOv) _endOv.classList.remove('active');
+    const _histPanel = document.getElementById('history-panel');
+    if (_histPanel) _histPanel.classList.remove('open');
+    const _choices = document.getElementById('choices-container');
+    if (_choices) _choices.style.display = 'none';
     const s = getStories().find(x => x.id === sid);
     if (!s) {
         // 深链/重启后直接进入播放器时，作品数据可能还没从云端拉取
@@ -3319,15 +3379,15 @@ function openBranchHistory() {
         const h = history[i];
         html += `
             <div style="background:rgba(255,255,255,0.05); border:1px solid #444; border-radius:8px; padding:12px; margin-bottom:10px; cursor:pointer; transition:0.2s;" onmouseover="this.style.background='rgba(192,160,98,0.15)'" onmouseout="this.style.background='rgba(255,255,255,0.05)'" onclick="rewindToHistory(${i})">
-                <div style="color:#c0a062; font-size:0.85rem; margin-bottom:5px;">📍 ${escapeHtml(h.chapterTitle)}</div>
+                <div style="color:#c0a062; font-size:0.85rem; margin-bottom:5px; display:flex; align-items:center; gap:5px;"><svg class="pin-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>${escapeHtml(h.chapterTitle)}</div>
                 <div style="color:#fff; font-size:0.95rem;">选了：<b>${escapeHtml(h.chosenText)}</b></div>
-                <div style="color:#52c41a; font-size:0.75rem; margin-top:5px;">👉 点击回到这里重选</div>
+                <div style="color:#52c41a; font-size:0.75rem; margin-top:5px;">点击回到这里重选</div>
             </div>
         `;
     }
     html += '</div>';
 
-    document.getElementById('modal-title').innerText = '⏳ 剧情回溯';
+    document.getElementById('modal-title').innerText = '剧情回溯';
     document.getElementById('modal-content').innerHTML = html;
     const btn = document.getElementById('modal-confirm-btn');
     btn.innerText = '关闭';
@@ -3369,6 +3429,8 @@ function exitPlayer() {
     stopBgmForce();
     stopSfx();
     document.getElementById('textbox-container').onclick = nextLine;
+    document.getElementById('chapter-end-overlay').classList.remove('active');
+    document.getElementById('history-panel').classList.remove('open');
     saveReadProgress();
 
     if (window._isPreview) {
@@ -3458,7 +3520,7 @@ function renderMapEditor() {
         pin.className = 'map-pin';
         pin.style.left = `${p.x}%`;
         pin.style.top = `${p.y}%`;
-        pin.innerHTML = `<div style="font-size:24px;">📍</div><div style="font-size:12px; background:rgba(0,0,0,0.8); color:#fff; padding:2px 6px; border-radius:4px; white-space:nowrap;">${escapeHtml(p.title)}</div>`;
+        pin.innerHTML = `<div class="map-pin-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10z"/><circle cx="12" cy="11" r="2.2"/></svg></div><div style="font-size:12px; background:rgba(0,0,0,0.8); color:#fff; padding:2px 6px; border-radius:4px; white-space:nowrap;">${escapeHtml(p.title)}</div>`;
         pin.onpointerdown = (e) => {
             e.stopPropagation(); e.preventDefault();
             const sx = e.clientX, sy = e.clientY, r = g.getBoundingClientRect(), il = parseFloat(pin.style.left), it = parseFloat(pin.style.top);
@@ -3697,14 +3759,14 @@ function previewChapter() {
         if (n.type === 'start') {
             entries.push({
                 nodeId: n.id,
-                label: n.entryKey ? `🚩 开始 · [${n.entryKey}]` : '🚩 默认入口（无标签开始）'
+                label: n.entryKey ? `开始 · [${n.entryKey}]` : '默认入口（无标签开始）'
             });
         } else if ((n.type === 'dialogue' || n.type === 'narration') && n.entryKey) {
             const textPreview = (n.text || '').substring(0, 24);
             const more = (n.text || '').length > 24 ? '...' : '';
             entries.push({
                 nodeId: n.id,
-                label: `🚩 [${n.entryKey}] ${n.type === 'dialogue' ? (n.name || '角色') : '旁白'}：${textPreview}${more}`
+                label: `[${n.entryKey}] ${n.type === 'dialogue' ? (n.name || '角色') : '旁白'}：${textPreview}${more}`
             });
         }
     });
@@ -3722,7 +3784,7 @@ function previewChapter() {
 
     let html = `
         <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
-            💡 本章有 <b>${entries.length}</b> 个可能的入口。请选择从哪个入口开始预览。<br>
+            本章有 <b>${entries.length}</b> 个可能的入口。请选择从哪个入口开始预览。<br>
             <span style="color:#888;">本次预览不会影响读者的真实进度和分支走向。</span>
         </p>
         <div style="max-height:50vh; overflow-y:auto; display:flex; flex-direction:column; gap:8px;">
@@ -3736,7 +3798,7 @@ function previewChapter() {
     });
     html += `</div>`;
 
-    document.getElementById('modal-title').innerText = '▶ 选择预览入口';
+    document.getElementById('modal-title').innerText = '选择预览入口';
     document.getElementById('modal-content').innerHTML = html;
     const btn = document.getElementById('modal-confirm-btn');
     btn.innerText = '关闭';
