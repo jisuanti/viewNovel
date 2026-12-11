@@ -144,6 +144,7 @@
                 <div class="tool-item" onclick="addNode('bgm')">BGM</div>
                 <div class="tool-item" onclick="addNode('sfx')">音效</div> <!-- 新增音效 -->
                 <div class="tool-item" onclick="addNode('illustration')">插图</div>
+                <div class="tool-item" onclick="addNode('effect')">特效</div>
                 <div class="tool-item" onclick="addNode('branch')">分支</div>
                 <div class="tool-item" onclick="addNode('chapter_select')">章节选择</div>
                 <div class="tool-item" onclick="addNode('end')">结局</div>
@@ -279,6 +280,7 @@
     <!-- 播放器 -->
     <div id="view-player" class="view dark-theme" style="display: none;">
         <div id="bg-layer"></div>
+        <div id="fx-layer"></div>
         <img id="figure-layer-left" src="" style="position: absolute; bottom: -5vh; left: 25%; transform: translateX(-50%); height: 82vh; max-height: 82vh; z-index: 3; display: none; object-fit: contain;">
         <img id="figure-layer-center" src="" style="position: absolute; bottom: -5vh; left: 50%; transform: translateX(-50%); height: 82vh; max-height: 82vh; z-index: 3; display: none; object-fit: contain;">
         <img id="figure-layer-right" src="" style="position: absolute; bottom: -5vh; left: 75%; transform: translateX(-50%); height: 82vh; max-height: 82vh; z-index: 3; display: none; object-fit: contain;">

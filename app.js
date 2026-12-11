@@ -33,7 +33,7 @@ let toastTimer;
 let confirmCallback = null;
 let confirmCancelCallback = null;
 
-let currNodeId = null, isTyping = false, typeTimer = null, chIdx = 0, txt = "", hist = [], isAuto = false, isSkip = false, autoT = null, skipT = null, playStoryId = null, playChap = null;
+let currNodeId = null, isTyping = false, typeTimer = null, chIdx = 0, txt = "", hist = [], isAuto = false, isSkip = false, autoT = null, skipT = null, playStoryId = null, playChap = null, _lastSpeaker = '';
 let currentVars = [];
 
 let currentSpriteCharId = null;
@@ -293,7 +293,7 @@ async function _uploadAudioAsset(file) {
 }
 
 // ================= 立绘动画工具（Galgame 风格动作） =================
-const FIGURE_ANIM_CLASSES = ['fig-anim-fade','fig-anim-zoom-in','fig-anim-zoom-out','fig-anim-slide-left','fig-anim-slide-right','fig-anim-shake','fig-anim-bounce','fig-anim-emphasis','fig-anim-float'];
+const FIGURE_ANIM_CLASSES = ['fig-anim-fade','fig-anim-zoom-in','fig-anim-zoom-out','fig-anim-slide-left','fig-anim-slide-right','fig-anim-shake','fig-anim-bounce','fig-anim-float','fig-anim-flip','fig-anim-blinds','fig-anim-glitch','fig-anim-exit'];
 function _applyFigureAnim(el, anim) {
     if (!el) return;
     el.classList.remove.apply(el.classList, FIGURE_ANIM_CLASSES);
@@ -1480,6 +1480,72 @@ function hideFigureQuickly(el) {
     }, 130);
 }
 
+function applyBackground(url, trans) {
+    const bg = document.getElementById('bg-layer');
+    if (!bg) return;
+    bg.classList.remove('bg-kenburns');
+    const t = trans || 'fade';
+    if (!url) {
+        bg.style.transition = 'opacity 0.4s ease';
+        bg.style.opacity = '0';
+        setTimeout(() => {
+            bg.style.backgroundImage = 'none';
+            bg.style.opacity = '1';
+            bg.style.transform = '';
+            bg.style.filter = '';
+        }, 400);
+        return;
+    }
+    const dur = t === 'none' ? 0 : 0.6;
+    bg.style.transition = 'none';
+    bg.style.opacity = '0';
+    bg.style.filter = '';
+    bg.style.transform = '';
+    if (t === 'slide-left') bg.style.transform = 'translateX(-5%) scale(1.06)';
+    else if (t === 'slide-right') bg.style.transform = 'translateX(5%) scale(1.06)';
+    else if (t === 'slide-up') bg.style.transform = 'translateY(5%) scale(1.06)';
+    else if (t === 'slide-down') bg.style.transform = 'translateY(-5%) scale(1.06)';
+    else if (t === 'blur') { bg.style.transform = 'scale(1.08)'; bg.style.filter = 'blur(18px)'; }
+    bg.style.backgroundImage = `url('${url}')`;
+    void bg.offsetWidth;
+    bg.style.transition = `opacity ${dur}s ease, transform ${dur}s ease, filter ${dur}s ease`;
+    bg.style.opacity = '1';
+    bg.style.transform = '';
+    bg.style.filter = '';
+    if (t === 'kenburns') setTimeout(() => bg.classList.add('bg-kenburns'), Math.round(dur * 1000));
+}
+
+function playScreenFx(fx, dur) {
+    const player = document.getElementById('view-player');
+    const fxLayer = document.getElementById('fx-layer');
+    if (!player) return;
+    const ms = Math.max(100, Math.round((dur || 0.4) * 1000));
+    if (fxLayer) { fxLayer.className = ''; fxLayer.style.cssText = ''; fxLayer.style.display = 'none'; }
+    if (fx === 'shake') {
+        player.classList.remove('fx-shake');
+        void player.offsetWidth;
+        player.style.animationDuration = (ms / 1000) + 's';
+        player.classList.add('fx-shake');
+        setTimeout(() => { player.classList.remove('fx-shake'); player.style.animationDuration = ''; }, ms);
+        return;
+    }
+    if (!fxLayer) return;
+    let bg = 'rgba(255,255,255,0.92)';
+    if (fx === 'flash-red') bg = 'rgba(255,48,48,0.85)';
+    else if (fx === 'flash-black') bg = '#000';
+    fxLayer.style.background = bg;
+    fxLayer.style.display = 'block';
+    fxLayer.style.opacity = '0';
+    fxLayer.style.animationDuration = (ms / 1000) + 's';
+    void fxLayer.offsetWidth;
+    fxLayer.classList.add('fx-flash');
+    setTimeout(() => {
+        fxLayer.classList.remove('fx-flash');
+        fxLayer.style.cssText = '';
+        fxLayer.style.display = 'none';
+    }, ms + 80);
+}
+
 function applyFigureNodeStyle(el, x, scale, y) {
     if (!el) return;
     const metrics = getFigureViewportMetrics();
@@ -1846,10 +1912,11 @@ function startStoryFromDetail(story) {
     const pts = getResumePoints();
     const rp = pts[story.id];
 
-    if (!rp || !rp.chapterId || !rp.nodeId) { 
+    if (!rp || !rp.chapterId || !rp.nodeId) {
         window._pendingResume = null;
-        location.hash = `#play/${story.id}/${chapters[0].id}`;
-        return; 
+        const first = chapters.find(c => !isChapterLocked(story, c.id)) || chapters[0];
+        location.hash = `#play/${story.id}/${first.id}`;
+        return;
     }
 
     const chapter = chapters.find(c => c.id === rp.chapterId);
@@ -2064,38 +2131,38 @@ function createChapterRain(canvas) {
 
 let chapterOverlayState = null;
 
-// ---- 章节临时过滤（由「章节选择」节点触发，读完可见章节后自动恢复） ----
-const VN_CHAPTER_FILTER_KEY = 'vn_chapter_filter';
-function getChapterFilter(storyId) {
+// ---- 章节解锁（魔王曲逻辑）：勾选的章节平时锁定为 ???，读到触发节点后永久解锁 ----
+const VN_UNLOCK_KEY = 'vn_unlocked';
+function getUnlockedChapters(storyId) {
     try {
-        const all = JSON.parse(safeGetLocal(VN_CHAPTER_FILTER_KEY) || '{}');
-        const f = all[storyId];
-        if (f && Array.isArray(f.hidden)) return f;
-    } catch(e) {}
-    return null;
+        const all = JSON.parse(safeGetLocal(VN_UNLOCK_KEY) || '{}');
+        return Array.isArray(all[storyId]) ? all[storyId] : [];
+    } catch(e) { return []; }
 }
-function setChapterFilter(storyId, filter) {
+// 收集作品内所有「章节选择」节点声明的待解锁章节 id（兼容旧字段 chHidden）
+function collectBossChapterIds(story) {
+    const set = new Set();
+    (story.chapters || []).forEach(c => (c.nodes || []).forEach(n => {
+        if (n && n.type === 'chapter_select') {
+            const list = Array.isArray(n.chUnlock) ? n.chUnlock : (Array.isArray(n.chHidden) ? n.chHidden : []);
+            list.forEach(id => { if (id) set.add(id); });
+        }
+    }));
+    return set;
+}
+function isChapterLocked(story, chapterId) {
+    if (!story || !chapterId) return false;
+    return collectBossChapterIds(story).has(chapterId) && !getUnlockedChapters(story.id).includes(chapterId);
+}
+function unlockChapters(storyId, chapterIds) {
+    const cur = getUnlockedChapters(storyId);
+    const fresh = [];
+    (chapterIds || []).forEach(id => { if (id && !cur.includes(id)) { cur.push(id); fresh.push(id); } });
     let all = {};
-    try { all = JSON.parse(safeGetLocal(VN_CHAPTER_FILTER_KEY) || '{}'); } catch(e) {}
-    all[storyId] = filter;
-    safeSetLocal(VN_CHAPTER_FILTER_KEY, JSON.stringify(all));
-}
-function clearChapterFilter(storyId) {
-    let all = {};
-    try { all = JSON.parse(safeGetLocal(VN_CHAPTER_FILTER_KEY) || '{}'); } catch(e) {}
-    if (all[storyId]) { delete all[storyId]; safeSetLocal(VN_CHAPTER_FILTER_KEY, JSON.stringify(all)); }
-}
-function applyChapterFilter(story, chapters) {
-    const f = getChapterFilter(story.id);
-    if (!f || !Array.isArray(f.hidden) || !f.hidden.length) return chapters;
-    return chapters.filter(c => !f.hidden.includes(c.id));
-}
-function checkChapterFilterClear(storyId) {
-    const f = getChapterFilter(storyId);
-    if (!f || !Array.isArray(f.target) || !f.target.length) return;
-    let rh = [];
-    try { rh = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e) {}
-    if (f.target.every(id => rh.includes(id))) clearChapterFilter(storyId);
+    try { all = JSON.parse(safeGetLocal(VN_UNLOCK_KEY) || '{}'); } catch(e) {}
+    all[storyId] = cur;
+    safeSetLocal(VN_UNLOCK_KEY, JSON.stringify(all));
+    return fresh;
 }
 
 function _chapterJumpToCover() {
@@ -2127,12 +2194,13 @@ function renderChapterSelectPanel(story, scope) {
 
     let chapters = story.chapters || [];
     if (scope !== 'all') chapters = chapters.filter(c => c.visible !== false);
-    chapters = applyChapterFilter(story, chapters);
+    // 不再从目录移除任何章节；待解锁的「魔王章节」显示为锁定卡片
 
     const pts = getResumePoints();
     const rp = pts[story.id];
     let readHistory = [];
     try { readHistory = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e) {}
+    const freshUnlock = (chapterOverlayState && Array.isArray(chapterOverlayState.freshUnlock)) ? chapterOverlayState.freshUnlock : [];
 
     if (!chapters.length) {
         listEl.innerHTML = '<div class="ch-select-empty">暂无可选章节</div>';
@@ -2140,8 +2208,17 @@ function renderChapterSelectPanel(story, scope) {
     }
 
     listEl.innerHTML = chapters.map((c, i) => {
+        const locked = isChapterLocked(story, c.id);
+        if (locked) {
+            return `<div class="ch-select-item locked" aria-disabled="true">
+                <span class="ch-select-index">??</span>
+                <span class="ch-select-title">？？？</span>
+                <span class="ch-select-badge lock">未解锁</span>
+            </div>`;
+        }
         let badge = '';
-        if (rp && rp.chapterId === c.id) badge = '<span class="ch-select-badge current">上次看到</span>';
+        if (freshUnlock.includes(c.id)) badge = '<span class="ch-select-badge new">NEW 已解锁</span>';
+        else if (rp && rp.chapterId === c.id) badge = '<span class="ch-select-badge current">上次看到</span>';
         else if (readHistory.includes(c.id)) badge = '<span class="ch-select-badge read">已读</span>';
         return `<button class="ch-select-item" type="button" onclick="selectChapterFromPanel('${story.id}', '${c.id}')">
             <span class="ch-select-index">${String(i + 1).padStart(2, '0')}</span>
@@ -2255,21 +2332,14 @@ async function openChapterSplash(story, opts) {
         unlock: null,
         phase: 'lines',
         canEnter: false,
-        lineEls: []
+        lineEls: [],
+        freshUnlock: []
     };
     chapterOverlayState = st;
 
-    // 节点触发且指定了「额外隐藏章节」时，写入临时过滤；读完可见章节后会自动清除
-    if (opts.fromPlayer && Array.isArray(opts.hidden) && opts.hidden.length) {
-        let base = story.chapters || [];
-        if (st.scope !== 'all') base = base.filter(c => c.visible !== false);
-        const target = base.filter(c => !opts.hidden.includes(c.id)).map(c => c.id);
-        setChapterFilter(story.id, {
-            hidden: opts.hidden.slice(),
-            target,
-            triggerChapterId: opts.triggerChapterId || '',
-            triggerNodeId: opts.triggerNodeId || ''
-        });
+    // 节点触发时永久解锁指定的「魔王章节」，并在目录里以 NEW 角标标出
+    if (opts.fromPlayer && Array.isArray(opts.unlock) && opts.unlock.length) {
+        st.freshUnlock = unlockChapters(story.id, opts.unlock.slice());
     }
 
     let cfg;
@@ -2499,6 +2569,10 @@ function renderNodeEditor() {
         }
         else if (node.type === 'bgm') content = node.bgm ? (node.bgm.startsWith('http') ? `BGM: 云端` : `BGM: 本地`) : `BGM: 停止`;
         else if (node.type === 'sfx') content = node.stop ? `音效: 停止` : (node.sfx ? `音效: 已设置` : `音效: 未设置`);
+        else if (node.type === 'effect') {
+            const fxMap = { 'flash-white':'闪白','flash-red':'闪红','flash-black':'黑屏闪烁','shake':'镜头震动' };
+            content = `特效: ${fxMap[node.fx]||node.fx||'未设置'}${node.dur?` · ${node.dur}s`:''}`;
+        }
         else if (node.type === 'illustration') content = `背景: ${node.hide ? '清空' : (node.img ? '已设置' : '未设置')}`;
         else if (node.type === 'branch') {
             content = `<div style="color:#c0a062; font-weight:bold;">分支 (${node.options.length}项)：</div><div style="font-size:0.8rem; margin-top:5px;">`;
@@ -2507,8 +2581,9 @@ function renderNodeEditor() {
         }
         else if (node.type === 'end') content = `结局: ${node.text ? escapeHtml(node.text.substring(0, 10)) + '...' : '未命名'}`;
         else if (node.type === 'chapter_select') {
-            const hc = (Array.isArray(node.chHidden) ? node.chHidden.filter(Boolean).length : 0);
-            content = `章节选择: ${node.scope === 'all' ? '全部' : '作者选定'}${hc ? ` · 隐藏${hc}` : ''}${node.chIntroLines ? ' · 定制开屏' : ''}`;
+            const ul = Array.isArray(node.chUnlock) ? node.chUnlock : (Array.isArray(node.chHidden) ? node.chHidden : []);
+            const uc = ul.filter(Boolean).length;
+            content = `章节选择: ${node.scope === 'all' ? '全部' : '作者选定'}${uc ? ` · 解锁${uc}` : ''}${node.chIntroLines ? ' · 定制开屏' : ''}`;
         }
         else if (node.type === 'start') content = `开始${node.entryKey ? ` [${escapeHtml(node.entryKey)}]` : ''}`;
         else content = '开始';
@@ -2826,12 +2901,14 @@ function editNode(id) {
                         <option value="slide-left" ${node.anim==='slide-left'?'selected':''}>从左滑入</option>
                         <option value="slide-right" ${node.anim==='slide-right'?'selected':''}>从右滑入</option>
                         <option value="bounce" ${node.anim==='bounce'?'selected':''}>弹跳出场</option>
+                        <option value="flip" ${node.anim==='flip'?'selected':''}>翻转进入</option>
+                        <option value="blinds" ${node.anim==='blinds'?'selected':''}>百叶窗展开</option>
+                        <option value="glitch" ${node.anim==='glitch'?'selected':''}>故障 / 信号干扰</option>
                         <option value="shake" ${node.anim==='shake'?'selected':''}>震动 / 惊吓</option>
-                        <option value="emphasis" ${node.anim==='emphasis'?'selected':''}>突然放大（强调）</option>
                         <option value="float" ${node.anim==='float'?'selected':''}>呼吸漂浮（持续）</option>
                         <option value="none" ${node.anim==='none'?'selected':''}>无动画</option>
                     </select>
-                    <p style="font-size:0.75rem; color:#888; margin-top:5px;">选「自动」时，立绘会从它所在一侧的画面边缘滑进来。</p>
+                    <p style="font-size:0.75rem; color:#888; margin-top:5px;">选「自动」时，立绘会从它所在一侧的画面边缘滑进来；隐藏立绘默认带破碎消散退场。</p>
                 </div>
                 <div class="form-group"><label>从角色立绘中选择</label><select id="e-node-sprite-select" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="">-- 不选择（手动填 URL）--</option>${options}</select>${allSprites.length ? '' : '<p style="color:#888;font-size:0.8rem;margin-top:5px;">还没有立绘，请先到「角色管理 → 立绘」中添加</p>'}</div>
                 <div class="form-group">
@@ -2843,10 +2920,24 @@ function editNode(id) {
         `;
     }
     else if (node.type === 'illustration') {
+        const itr = node.trans || 'fade';
         html = `
             <label style="display:flex; align-items:center; gap:5px; margin-bottom:15px; cursor:pointer; color:#fff;">
                 <input type="checkbox" id="e-node-illus-hide" ${node.hide ? 'checked' : ''}> 清空背景（变为纯黑屏）
             </label>
+            <div class="form-group">
+                <label>切换转场动画</label>
+                <select id="e-node-illus-trans" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc;">
+                    <option value="fade" ${itr==='fade'?'selected':''}>淡入淡出</option>
+                    <option value="slide-left" ${itr==='slide-left'?'selected':''}>向左滑入</option>
+                    <option value="slide-right" ${itr==='slide-right'?'selected':''}>向右滑入</option>
+                    <option value="slide-up" ${itr==='slide-up'?'selected':''}>向上滑入</option>
+                    <option value="slide-down" ${itr==='slide-down'?'selected':''}>向下滑入</option>
+                    <option value="blur" ${itr==='blur'?'selected':''}>模糊溶解</option>
+                    <option value="kenburns" ${itr==='kenburns'?'selected':''}>Ken Burns 缓速缩放</option>
+                    <option value="none" ${itr==='none'?'selected':''}>无（瞬间切换）</option>
+                </select>
+            </div>
             <div class="form-group">
                 <label>图片链接</label>
                 <p style="color:#c0a062; font-size:0.8rem; margin-bottom:6px;">可在 <a href="${IMG_HOST_HINT}" target="_blank" style="color:#6cf; text-decoration:underline;">${IMG_HOST_HINT}</a> 上传图片获取直链</p>
@@ -2873,18 +2964,36 @@ function editNode(id) {
             <div style="text-align:right;margin-top:10px;"><button class="text-btn" style="color:#d9534f;" onclick="document.getElementById('clear-sfx-flag').value='1'; showToast('点击确定后停止 / 清空音效');">停止 / 清空</button><input type="hidden" id="clear-sfx-flag" value="0"></div>
         `;
     }
+    else if (node.type === 'effect') {
+        const durVal = Number.isFinite(Number(node.dur)) ? Number(node.dur) : 0.4;
+        html = `
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">播放到该节点时触发一次性屏幕特效，然后继续剧情。适合冲击、惊吓、回忆闪回等场景。</p>
+            <div class="form-group">
+                <label>特效类型</label>
+                <select id="e-node-fx-type" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc;">
+                    <option value="flash-white" ${node.fx==='flash-white'?'selected':''}>闪白（强光 / 回忆）</option>
+                    <option value="flash-red" ${node.fx==='flash-red'?'selected':''}>闪红（冲击 / 危险）</option>
+                    <option value="flash-black" ${node.fx==='flash-black'?'selected':''}>黑屏闪烁（惊吓 / 转场）</option>
+                    <option value="shake" ${node.fx==='shake'?'selected':''}>镜头震动（爆炸 / 摔倒）</option>
+                </select>
+            </div>
+            <div class="form-group"><label>持续时长（秒）</label><input type="number" id="e-node-fx-dur" min="0.1" max="3" step="0.1" value="${durVal}" style="width:120px; padding:8px; border-radius:8px; border:1px solid #ccc;"></div>
+        `;
+    }
     else if (node.type === 'chapter_select') {
-        const hiddenSet = new Set(Array.isArray(node.chHidden) ? node.chHidden : []);
+        const unlockList = Array.isArray(node.chUnlock) ? node.chUnlock : (Array.isArray(node.chHidden) ? node.chHidden : []);
+        const unlockSet = new Set(unlockList);
         const chChecks = (story.chapters || []).map(c => `
             <label style="display:flex; align-items:center; gap:8px; padding:6px 0; cursor:pointer; color:#ddd; font-size:0.9rem;">
-                <input type="checkbox" class="ch-hide-cb" value="${c.id}" ${hiddenSet.has(c.id) ? 'checked' : ''}>
+                <input type="checkbox" class="ch-hide-cb" value="${c.id}" ${unlockSet.has(c.id) ? 'checked' : ''}>
                 ${escapeHtml(c.title || '未命名章节')}
             </label>
         `).join('');
         html = `
             <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
-                播放到该节点时会暂停剧情，播放雨夜开屏后回到章节选择页面。选择章节后从该章开头继续阅读。
-                被隐藏的章节只有在<b>读完当前可见的全部章节</b>后才会重新出现；再次读到本节点会重新隐藏。
+                结局式触发：播放到该节点时暂停剧情，播放下方自定义开屏（文案/音乐/间隔可改），然后回到章节目录。
+                勾选的章节 = 待解锁的「魔王章节」：在目录里平时显示为 <b>？？？ 未解锁</b>，读到本节点后永久解锁并以 NEW 标出。
+                目录<b>只新增不替换</b>；可放在章节末尾当结局用，不同节点解锁不同章节，营造「另一条路」。
             </p>
             <div class="form-group">
                 <label>目录显示范围</label>
@@ -2895,7 +3004,7 @@ function editNode(id) {
                 <p style="font-size:0.75rem; color:#888; margin-top:5px;">「作者选定」指章节管理里标记为「目录可见」的章节。</p>
             </div>
             <div class="form-group">
-                <label>触发后额外隐藏的章节（勾选 = 隐藏）</label>
+                <label>触发后解锁的章节（魔王章节，勾选 = 由本节点解锁）</label>
                 <div id="ch-hide-list" style="max-height:180px; overflow-y:auto; border:1px solid #444; border-radius:8px; padding:6px 12px; background:#111;">
                     ${(story.chapters || []).length ? chChecks : '<p style="color:#888; padding:10px;">暂无章节</p>'}
                 </div>
@@ -2962,9 +3071,18 @@ function editNode(id) {
             if (animSel) n.anim = animSel.value;
             delete n.hide;
         }
+        else if (n.type === 'effect') {
+            const fxt = document.getElementById('e-node-fx-type');
+            const fxd = document.getElementById('e-node-fx-dur');
+            n.fx = fxt ? fxt.value : 'flash-white';
+            const dv = fxd ? parseFloat(fxd.value) : NaN;
+            n.dur = Number.isFinite(dv) ? Math.min(3, Math.max(0.1, dv)) : 0.4;
+        }
         else if (n.type === 'illustration') {
             n.hide = document.getElementById('e-node-illus-hide').checked;
             if (!n.hide) n.img = document.getElementById('e-node-img').value;
+            const ts = document.getElementById('e-node-illus-trans');
+            n.trans = ts ? ts.value : 'fade';
         }
         else if (n.type === 'branch') {
             const rows = document.querySelectorAll('#branch-opt-list .branch-opt-row');
@@ -3025,7 +3143,8 @@ function editNode(id) {
         }
         else if (n.type === 'chapter_select') {
             n.scope = document.getElementById('e-node-chscope').value === 'all' ? 'all' : 'visible';
-            n.chHidden = Array.from(document.querySelectorAll('#ch-hide-list .ch-hide-cb:checked')).map(cb => cb.value).filter(Boolean);
+            n.chUnlock = Array.from(document.querySelectorAll('#ch-hide-list .ch-hide-cb:checked')).map(cb => cb.value).filter(Boolean);
+            delete n.chHidden;
             n.chIntroLines = document.getElementById('e-node-chintro-lines').value;
             n.chIntroMusic = document.getElementById('e-node-chintro-music').value.trim();
             const iv = document.getElementById('e-node-chintro-interval').value;
@@ -3500,6 +3619,14 @@ function startPlayer(sid, cid) {
     stopBgmForce();
     stopSfx();
 
+    const _fx = document.getElementById('fx-layer');
+    if (_fx) { _fx.className = ''; _fx.style.cssText = ''; _fx.style.display = 'none'; }
+    const _bg2 = document.getElementById('bg-layer');
+    if (_bg2) _bg2.classList.remove('bg-kenburns');
+    const _vp = document.getElementById('view-player');
+    if (_vp) { _vp.classList.remove('fx-shake'); _vp.style.animationDuration = ''; }
+    _lastSpeaker = '';
+
     document.getElementById('choices-container').style.display = 'none';
     hist = []; updateHist();
     isAuto = false; isSkip = false;
@@ -3615,7 +3742,7 @@ function processNode() {
     if (n.type === 'start') { nextNode(); return; }
 
     if (n.type === 'chapter_select') {
-        // 到达「章节选择」节点：停在这里，播放雨夜开屏后回到章节目录
+        // 到达「章节选择」节点：结局式触发，播放开屏并解锁指定的「魔王章节」，然后回到章节目录
         document.getElementById('textbox-container').style.display = 'none';
         document.getElementById('choices-container').innerHTML = '';
         document.getElementById('choices-container').style.display = 'none';
@@ -3624,10 +3751,11 @@ function processNode() {
         const story = getStories().find(s => s.id === playStoryId);
         if (story) {
             const customLines = String(n.chIntroLines || '').split('\n').map(s => s.trim()).filter(Boolean);
+            const unlockList = Array.isArray(n.chUnlock) ? n.chUnlock : (Array.isArray(n.chHidden) ? n.chHidden : []);
             openChapterSplash(story, {
                 scope: n.scope === 'all' ? 'all' : 'visible',
                 fromPlayer: true,
-                hidden: Array.isArray(n.chHidden) ? n.chHidden.filter(Boolean) : [],
+                unlock: unlockList.filter(Boolean),
                 customLines,
                 customMusic: n.chIntroMusic || '',
                 customInterval: Number.isFinite(Number(n.chIntroInterval)) ? Number(n.chIntroInterval) : null,
@@ -3654,15 +3782,15 @@ function processNode() {
         nextNode(); return;
     }
 
+    if (n.type === 'effect') {
+        const dur = Number.isFinite(Number(n.dur)) ? Math.min(3, Math.max(0.1, Number(n.dur))) : 0.4;
+        playScreenFx(n.fx, dur);
+        setTimeout(() => nextNode(), Math.round(dur * 1000));
+        return;
+    }
+
     if (n.type === 'illustration') {
-        const bg = document.getElementById('bg-layer');
-        if (n.hide) {
-            bg.style.opacity = 0;
-            setTimeout(() => { bg.style.backgroundImage = 'none'; bg.style.opacity = 1; }, 400);
-        } else if (n.img) {
-            bg.style.opacity = 0;
-            setTimeout(() => { bg.style.backgroundImage = `url('${n.img}')`; bg.style.opacity = 1; }, 400);
-        }
+        applyBackground(n.hide ? '' : (n.img || ''), n.trans || 'fade');
         nextNode(); return;
     }
 
@@ -3674,7 +3802,18 @@ function processNode() {
         let action = n.action || (n.hide ? 'hide' : 'show');
 
         if (action === 'hide') {
-            layers.forEach(f => { f.style.opacity = 0; setTimeout(() => { f.style.display = 'none'; delete f.dataset.charId; }, 400); });
+            layers.forEach(f => {
+                if (!f) return;
+                f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES);
+                void f.offsetWidth;
+                f.classList.add('fig-anim-exit');
+                setTimeout(() => {
+                    f.classList.remove('fig-anim-exit');
+                    f.style.display = 'none';
+                    f.style.opacity = '';
+                    delete f.dataset.charId;
+                }, 420);
+            });
         } else {
             const figX = typeof n.figX === 'number' ? n.figX : 50;
             const figY = typeof n.figY === 'number' ? n.figY : 0;
@@ -3731,9 +3870,18 @@ function processNode() {
     }
 
     if (n.type === 'dialogue' || n.type === 'narration') {
-        document.getElementById('textbox-container').style.display = 'block';
+        const tb = document.getElementById('textbox-container');
+        const wasHidden = tb.style.display === 'none';
+        tb.style.display = 'block';
+        if (wasHidden) { tb.classList.remove('txtbox-in'); void tb.offsetWidth; tb.classList.add('txtbox-in'); }
         const nEl = document.getElementById('char-name');
-        if (n.type === 'narration') { nEl.style.display = 'none'; } else { nEl.style.display = 'flex'; nEl.innerText = n.name || '角色'; }
+        if (n.type === 'narration') { nEl.style.display = 'none'; }
+        else {
+            const nm = n.name || '角色';
+            nEl.style.display = 'flex';
+            nEl.innerText = nm;
+            if (nm !== _lastSpeaker) { nEl.classList.remove('char-name-pop'); void nEl.offsetWidth; nEl.classList.add('char-name-pop'); _lastSpeaker = nm; }
+        }
         txt = n.text || '...'; chIdx = 0; document.getElementById('dialogue-text').innerText = ""; document.getElementById('next-indicator').style.display = 'none'; isTyping = true;
         hist.push({ name: n.type === 'dialogue' ? n.name : '旁白', text: n.text }); updateHist();
 
@@ -3926,7 +4074,6 @@ function showChapterEnd(t) {
         let rh = [];
         try { rh = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e){}
         if (!rh.includes(playChap.id)) { rh.push(playChap.id); safeSetLocal('vn_read_history', JSON.stringify(rh)); }
-        checkChapterFilterClear(playStoryId); // 可见章节读完则恢复正常目录
     }
 
     c.innerHTML = t && t.trim()
@@ -3937,8 +4084,9 @@ function showChapterEnd(t) {
     const s = getStories().find(x => x.id === playStoryId);
     const ci = (s.chapters || []).findIndex(x => x.id === playChap.id);
     const nb = document.getElementById('btn-next-chapter');
+    const hasNext = nextUnlockedChapterIndex(s, playChap ? playChap.id : '') >= 0;
 
-    if (ci >= 0 && ci < s.chapters.length - 1 && !window._isPreview) {
+    if (hasNext && !window._isPreview) {
         nb.style.display = 'block'; nb.disabled = false; nb.style.opacity = '1'; nb.style.cursor = 'pointer';
     } else {
         nb.style.display = 'block'; nb.disabled = true; nb.style.opacity = '0.5'; nb.style.cursor = 'not-allowed';
@@ -4021,12 +4169,24 @@ function openBranchHistory() {
     document.getElementById('modal-overlay').classList.add('active');
 }
 
+function nextUnlockedChapterIndex(story, fromChapterId) {
+    if (!story || !fromChapterId) return -1;
+    const chs = story.chapters || [];
+    const ci = chs.findIndex(x => x.id === fromChapterId);
+    if (ci < 0) return -1;
+    for (let i = ci + 1; i < chs.length; i++) {
+        if (!isChapterLocked(story, chs[i].id)) return i;
+    }
+    return -1;
+}
+
 function goNextChapter() {
-    const s = getStories().find(x => x.id === playStoryId), ci = (s.chapters || []).findIndex(x => x.id === playChap.id);
-    if (ci >= 0 && ci < s.chapters.length - 1) {
+    const s = getStories().find(x => x.id === playStoryId);
+    const ni = nextUnlockedChapterIndex(s, playChap ? playChap.id : '');
+    if (ni >= 0) {
         document.getElementById('chapter-end-overlay').classList.remove('active');
         window._forceEntry = true; // 【核心修复】强制下一章无视历史断点，只认入口伏笔
-        location.hash = `#play/${s.id}/${s.chapters[ci+1].id}`;
+        location.hash = `#play/${s.id}/${s.chapters[ni].id}`;
     }
 }
 
