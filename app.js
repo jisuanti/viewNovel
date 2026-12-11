@@ -139,7 +139,7 @@ function saveReadProgress() {
     ['left', 'center', 'right'].forEach(pos => {
         const f = document.getElementById('figure-layer-' + pos);
         figures[pos] = (f && f.style.display !== 'none' && f.src)
-            ? { src: f.src, x: Number(f.dataset.figX || 50), scale: Number(f.dataset.figScale || 1), charId: f.dataset.charId || '' }
+            ? { src: f.src, x: Number(f.dataset.figX || 50), y: Number(f.dataset.figY || 0), scale: Number(f.dataset.figScale || 1), charId: f.dataset.charId || '' }
             : null;
     });
     const bgmEl = document.getElementById('bgm-player');
@@ -1184,7 +1184,7 @@ window.addEventListener('resize', () => {
     ['left', 'center', 'right'].forEach(pos => {
         const f = document.getElementById('figure-layer-' + pos);
         if (f && f.style.display !== 'none' && f.dataset.figX) {
-            applyFigureNodeStyle(f, Number(f.dataset.figX), Number(f.dataset.figScale || 1));
+            applyFigureNodeStyle(f, Number(f.dataset.figX), Number(f.dataset.figScale || 1), Number(f.dataset.figY || 0));
         }
     });
 });
@@ -1438,6 +1438,21 @@ function clampFigureX(x) {
     const n = Number(x);
     return Number.isFinite(n) ? Math.max(8, Math.min(92, n)) : 50;
 }
+function clampFigureY(y) {
+    const n = Number(y);
+    return Number.isFinite(n) ? Math.max(-14, Math.min(40, n)) : 0;
+}
+function figVhPx() { return window.innerHeight / 100; }
+// 根据水平位置自动决定出场方向
+function resolveFigureAnim(anim, figX) {
+    const x = clampFigureX(figX);
+    if (!anim || anim === 'auto') {
+        if (x < 42) return 'slide-left';
+        if (x > 58) return 'slide-right';
+        return 'fade';
+    }
+    return anim;
+}
 
 function findFigureCharId(url) {
     if (!url) return '';
@@ -1465,16 +1480,18 @@ function hideFigureQuickly(el) {
     }, 130);
 }
 
-function applyFigureNodeStyle(el, x, scale) {
+function applyFigureNodeStyle(el, x, scale, y) {
     if (!el) return;
     const metrics = getFigureViewportMetrics();
     const s = Math.max(0.8, Math.min(1.15, Number(scale) || 1));
     const px = clampFigureX(x);
+    const py = clampFigureY(y);
     el.style.left = px + '%';
     el.style.setProperty('height', (metrics.height * s) + 'vh', 'important');
     el.style.setProperty('max-height', (metrics.height * s) + 'vh', 'important');
-    el.style.setProperty('bottom', `calc(${metrics.bottom})`, 'important');
+    el.style.setProperty('bottom', `calc(${metrics.bottom} + ${py}vh)`, 'important');
     el.dataset.figX = String(px);
+    el.dataset.figY = String(py);
     el.dataset.figScale = String(s);
 }
 
@@ -1496,19 +1513,27 @@ function initFigureNodeStage(node) {
     if (bgEl) bgEl.style.backgroundImage = bg ? `url(${JSON.stringify(bg)})` : 'none';
 
     const isHide = (node.action || (node.hide ? 'hide' : 'show')) === 'hide';
-    const startX = typeof node.figX === 'number' ? node.figX : defaultFigureX(node.pos);
+    const startX = typeof node.figX === 'number' ? node.figX : 50;
+    const startY = typeof node.figY === 'number' ? node.figY : 0;
     const startScale = typeof node.figScale === 'number' ? node.figScale : 1;
 
+    const stageVhPx = () => Math.max(1, stage.clientHeight / 100);
+    const applyStageY = (py) => { img.style.transform = `translateX(-50%) translateY(${-clampFigureY(py) * stageVhPx()}px)`; };
+
     img.dataset.figX = String(clampFigureX(startX));
+    img.dataset.figY = String(clampFigureY(startY));
     img.dataset.figScale = String(startScale);
     img.style.left = clampFigureX(startX) + '%';
     img.style.height = (120 * startScale) + '%';
+    applyStageY(startY);
     if (node.img) img.src = node.img;
     else img.removeAttribute('src');
     if (isHide || !node.img) img.style.display = 'none';
 
     const xVal = document.getElementById('fig-x-val');
     if (xVal) xVal.innerText = Math.round(clampFigureX(startX)) + '%';
+    const yVal = document.getElementById('fig-y-val');
+    if (yVal) { const sy = clampFigureY(startY); yVal.innerText = (sy > 0 ? '+' : '') + Math.round(sy) + 'vh'; }
     const scaleInput = document.getElementById('e-node-figure-scale');
     if (scaleInput) scaleInput.value = startScale;
     const scaleVal = document.getElementById('fig-scale-val');
@@ -1520,15 +1545,21 @@ function initFigureNodeStage(node) {
         img.classList.add('dragging');
         const rect = stage.getBoundingClientRect();
         const startClientX = e.clientX;
+        const startClientY = e.clientY;
         const startLeft = parseFloat(img.dataset.figX) || 50;
+        const startBottom = parseFloat(img.dataset.figY) || 0;
         try { img.setPointerCapture(e.pointerId); } catch (err) {}
         const move = (ev) => {
             if (ev.pointerId !== e.pointerId) return;
             ev.preventDefault();
             const nx = clampFigureX(startLeft + (ev.clientX - startClientX) / Math.max(1, rect.width) * 100);
+            const ny = clampFigureY(startBottom - (ev.clientY - startClientY) / stageVhPx());
             img.dataset.figX = String(nx);
+            img.dataset.figY = String(ny);
             img.style.left = nx + '%';
+            applyStageY(ny);
             if (xVal) xVal.innerText = Math.round(nx) + '%';
+            if (yVal) yVal.innerText = (ny > 0 ? '+' : '') + Math.round(ny) + 'vh';
         };
         const end = (ev) => {
             if (ev.pointerId !== e.pointerId) return;
@@ -2033,6 +2064,40 @@ function createChapterRain(canvas) {
 
 let chapterOverlayState = null;
 
+// ---- 章节临时过滤（由「章节选择」节点触发，读完可见章节后自动恢复） ----
+const VN_CHAPTER_FILTER_KEY = 'vn_chapter_filter';
+function getChapterFilter(storyId) {
+    try {
+        const all = JSON.parse(safeGetLocal(VN_CHAPTER_FILTER_KEY) || '{}');
+        const f = all[storyId];
+        if (f && Array.isArray(f.hidden)) return f;
+    } catch(e) {}
+    return null;
+}
+function setChapterFilter(storyId, filter) {
+    let all = {};
+    try { all = JSON.parse(safeGetLocal(VN_CHAPTER_FILTER_KEY) || '{}'); } catch(e) {}
+    all[storyId] = filter;
+    safeSetLocal(VN_CHAPTER_FILTER_KEY, JSON.stringify(all));
+}
+function clearChapterFilter(storyId) {
+    let all = {};
+    try { all = JSON.parse(safeGetLocal(VN_CHAPTER_FILTER_KEY) || '{}'); } catch(e) {}
+    if (all[storyId]) { delete all[storyId]; safeSetLocal(VN_CHAPTER_FILTER_KEY, JSON.stringify(all)); }
+}
+function applyChapterFilter(story, chapters) {
+    const f = getChapterFilter(story.id);
+    if (!f || !Array.isArray(f.hidden) || !f.hidden.length) return chapters;
+    return chapters.filter(c => !f.hidden.includes(c.id));
+}
+function checkChapterFilterClear(storyId) {
+    const f = getChapterFilter(storyId);
+    if (!f || !Array.isArray(f.target) || !f.target.length) return;
+    let rh = [];
+    try { rh = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e) {}
+    if (f.target.every(id => rh.includes(id))) clearChapterFilter(storyId);
+}
+
 function _chapterJumpToCover() {
     const st = chapterOverlayState;
     if (!st || st.phase !== 'lines') return;
@@ -2062,6 +2127,7 @@ function renderChapterSelectPanel(story, scope) {
 
     let chapters = story.chapters || [];
     if (scope !== 'all') chapters = chapters.filter(c => c.visible !== false);
+    chapters = applyChapterFilter(story, chapters);
 
     const pts = getResumePoints();
     const rp = pts[story.id];
@@ -2193,9 +2259,33 @@ async function openChapterSplash(story, opts) {
     };
     chapterOverlayState = st;
 
+    // 节点触发且指定了「额外隐藏章节」时，写入临时过滤；读完可见章节后会自动清除
+    if (opts.fromPlayer && Array.isArray(opts.hidden) && opts.hidden.length) {
+        let base = story.chapters || [];
+        if (st.scope !== 'all') base = base.filter(c => c.visible !== false);
+        const target = base.filter(c => !opts.hidden.includes(c.id)).map(c => c.id);
+        setChapterFilter(story.id, {
+            hidden: opts.hidden.slice(),
+            target,
+            triggerChapterId: opts.triggerChapterId || '',
+            triggerNodeId: opts.triggerNodeId || ''
+        });
+    }
+
     let cfg;
     try { cfg = await fetchIntroConfig(); } catch(e) { cfg = normalizeIntroConfig({}); }
     if (chapterOverlayState !== st) return;
+
+    // 节点级自定义开屏：覆盖全局文案 / 音乐 / 间隔
+    if (Array.isArray(opts.customLines) && opts.customLines.length) {
+        cfg = Object.assign({}, cfg, { lines: opts.customLines });
+    }
+    if (typeof opts.customMusic === 'string' && opts.customMusic.trim()) {
+        cfg = Object.assign({}, cfg, { music: opts.customMusic.trim() });
+    }
+    if (Number.isFinite(opts.customInterval)) {
+        cfg = Object.assign({}, cfg, { interval: Math.max(1, Math.min(30, opts.customInterval)) });
+    }
 
     const cover = resolveIntroCover(pickIntroCover(cfg));
     if (cover) {
@@ -2402,9 +2492,10 @@ function renderNodeEditor() {
         else if (node.type === 'narration') content = `<span style="color:#888;">旁白:</span> ${escapeHtml(node.text || '...')}${node.setVars ? `<br><span style="color:#52c41a;font-size:0.75rem;">[获得: ${escapeHtml(node.setVars)}]</span>` : ''}`;
         else if (node.type === 'figure') {
             let action = node.action || (node.hide ? 'hide' : 'show');
-            let pos = node.pos || (node.hide ? 'all' : 'center');
-            const posText = pos === 'left' ? '左侧' : (pos === 'right' ? '右侧' : (pos === 'all' ? '全部' : '居中'));
-            content = action === 'hide' ? `隐藏立绘(${posText})` : `显示立绘(${posText}): ${node.img ? '已设置' : '未设置'}`;
+            const fx = typeof node.figX === 'number' ? Math.round(node.figX) : 50;
+            const fy = typeof node.figY === 'number' ? Math.round(node.figY) : 0;
+            const posText = `${fx}%${fy ? ((fy > 0 ? '+' : '') + fy + 'vh') : ''}`;
+            content = action === 'hide' ? `隐藏立绘(全部)` : `显示立绘(${posText}): ${node.img ? '已设置' : '未设置'}`;
         }
         else if (node.type === 'bgm') content = node.bgm ? (node.bgm.startsWith('http') ? `BGM: 云端` : `BGM: 本地`) : `BGM: 停止`;
         else if (node.type === 'sfx') content = node.stop ? `音效: 停止` : (node.sfx ? `音效: 已设置` : `音效: 未设置`);
@@ -2415,7 +2506,10 @@ function renderNodeEditor() {
             content += `</div>`;
         }
         else if (node.type === 'end') content = `结局: ${node.text ? escapeHtml(node.text.substring(0, 10)) + '...' : '未命名'}`;
-        else if (node.type === 'chapter_select') content = `章节选择: ${node.scope === 'all' ? '全部章节' : '仅作者选定'}`;
+        else if (node.type === 'chapter_select') {
+            const hc = (Array.isArray(node.chHidden) ? node.chHidden.filter(Boolean).length : 0);
+            content = `章节选择: ${node.scope === 'all' ? '全部' : '作者选定'}${hc ? ` · 隐藏${hc}` : ''}${node.chIntroLines ? ' · 定制开屏' : ''}`;
+        }
         else if (node.type === 'start') content = `开始${node.entryKey ? ` [${escapeHtml(node.entryKey)}]` : ''}`;
         else content = '开始';
 
@@ -2701,33 +2795,32 @@ function editNode(id) {
     }
     else if (node.type === 'figure') {
         let action = node.action || (node.hide ? 'hide' : 'show');
-        let pos = node.pos || (node.hide ? 'all' : 'center');
         const allSprites = [];
         (story.characters || []).forEach(c => { (c.sprites || []).forEach(sp => { allSprites.push({ charName: c.name, spriteName: sp.name, url: sp.url }); }); });
         const options = allSprites.length ? allSprites.map(sp => { const safeUrl = (sp.url || '').replace(/"/g, '&quot;'); const selected = sp.url === node.img ? 'selected' : ''; return `<option value="${safeUrl}" ${selected}>${escapeHtml(sp.charName)} - ${escapeHtml(sp.spriteName)}</option>`; }).join('') : '';
         html = `
-            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">提示：同屏多人只需添加多个"显示立绘"节点（用不同槽位）；想让某人单独退场，选"隐藏立绘"并指定槽位即可。</p>
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">提示：直接拖动下方立绘到任意位置（可上下左右调整），播放时会从你拖到的位置出场；同屏多人添加多个"显示立绘"节点即可，"隐藏立绘"会清空当前画面上的所有立绘。</p>
             <div class="form-group"><label>操作动作</label><select id="e-node-figure-action" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;" onchange="toggleFigureNodeImgArea(this.value === 'show');"><option value="show" ${action === 'show' ? 'selected' : ''}>显示 / 更新立绘</option><option value="hide" ${action === 'hide' ? 'selected' : ''}>隐藏 / 退场立绘</option></select></div>
-            <div class="form-group"><label>立绘槽位（同屏多人请用不同槽位）</label><select id="e-node-figure-pos" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="center" ${pos === 'center' ? 'selected' : ''}>中间</option><option value="left" ${pos === 'left' ? 'selected' : ''}>左侧</option><option value="right" ${pos === 'right' ? 'selected' : ''}>右侧</option><option value="all" ${pos === 'all' ? 'selected' : ''}>全部位置</option></select></div>
             <div id="e-node-figure-img-area" style="display: ${action === 'show' ? 'block' : 'none'};">
                 <div class="form-group">
-                    <label>出场位置与大小（拖动下方立绘）</label>
+                    <label>出场位置与大小（拖动下方立绘，可上下左右）</label>
                     <div class="fig-stage" id="fig-stage">
                         <div class="fig-stage-bg" id="fig-stage-bg"></div>
                         <img class="fig-stage-img" id="fig-stage-img" alt="立绘预览" draggable="false">
-                        <div class="fig-stage-hint">按住立绘左右拖动</div>
+                        <div class="fig-stage-hint">按住立绘上下左右拖动</div>
                         <button type="button" class="fig-stage-preview" onclick="previewFigureNodeAnim()">预览</button>
                         <div class="fig-stage-mask"><span>对话框遮挡区域</span></div>
                     </div>
                     <div class="fig-stage-row">
                         <label>大小 <input type="range" id="e-node-figure-scale" min="0.8" max="1.15" step="0.05" value="1" oninput="setFigureNodeScale(this.value)"><span class="fig-scale-val" id="fig-scale-val">100%</span></label>
-                        <span style="color:#aaa;font-size:0.83rem;">位置 <span id="fig-x-val">50%</span></span>
+                        <span style="color:#aaa;font-size:0.83rem;">位置 <span id="fig-x-val">50%</span> · <span id="fig-y-val">0vh</span></span>
                     </div>
-                    <p style="font-size:0.75rem; color:#888; margin-top:8px;">播放到该节点时，立绘会停在你拖到的位置，并播放下面的出场动画。</p>
+                    <p style="font-size:0.75rem; color:#888; margin-top:8px;">播放到该节点时，立绘会停在你拖到的位置，并按下面的动画出场。</p>
                 </div>
                 <div class="form-group"><label>出场动画（Galgame 风格）</label>
                     <select id="e-node-figure-anim" style="width:100%; padding:8px; border-radius:8px; border:1px solid #ccc;">
-                        <option value="fade" ${(node.anim||'fade')==='fade'?'selected':''}>淡入上浮（默认）</option>
+                        <option value="auto" ${(node.anim||'auto')==='auto'?'selected':''}>自动（按所在位置：左/右滑入，居中淡入）</option>
+                        <option value="fade" ${node.anim==='fade'?'selected':''}>淡入上浮</option>
                         <option value="zoom-in" ${node.anim==='zoom-in'?'selected':''}>放大进入</option>
                         <option value="zoom-out" ${node.anim==='zoom-out'?'selected':''}>缩小进入</option>
                         <option value="slide-left" ${node.anim==='slide-left'?'selected':''}>从左滑入</option>
@@ -2738,7 +2831,7 @@ function editNode(id) {
                         <option value="float" ${node.anim==='float'?'selected':''}>呼吸漂浮（持续）</option>
                         <option value="none" ${node.anim==='none'?'selected':''}>无动画</option>
                     </select>
-                    <p style="font-size:0.75rem; color:#888; margin-top:5px;">例如选「从右滑入」，它就会从画面右侧滑进来，停在你拖到的位置。</p>
+                    <p style="font-size:0.75rem; color:#888; margin-top:5px;">选「自动」时，立绘会从它所在一侧的画面边缘滑进来。</p>
                 </div>
                 <div class="form-group"><label>从角色立绘中选择</label><select id="e-node-sprite-select" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;"><option value="">-- 不选择（手动填 URL）--</option>${options}</select>${allSprites.length ? '' : '<p style="color:#888;font-size:0.8rem;margin-top:5px;">还没有立绘，请先到「角色管理 → 立绘」中添加</p>'}</div>
                 <div class="form-group">
@@ -2781,9 +2874,17 @@ function editNode(id) {
         `;
     }
     else if (node.type === 'chapter_select') {
+        const hiddenSet = new Set(Array.isArray(node.chHidden) ? node.chHidden : []);
+        const chChecks = (story.chapters || []).map(c => `
+            <label style="display:flex; align-items:center; gap:8px; padding:6px 0; cursor:pointer; color:#ddd; font-size:0.9rem;">
+                <input type="checkbox" class="ch-hide-cb" value="${c.id}" ${hiddenSet.has(c.id) ? 'checked' : ''}>
+                ${escapeHtml(c.title || '未命名章节')}
+            </label>
+        `).join('');
         html = `
             <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
                 播放到该节点时会暂停剧情，播放雨夜开屏后回到章节选择页面。选择章节后从该章开头继续阅读。
+                被隐藏的章节只有在<b>读完当前可见的全部章节</b>后才会重新出现；再次读到本节点会重新隐藏。
             </p>
             <div class="form-group">
                 <label>目录显示范围</label>
@@ -2792,6 +2893,24 @@ function editNode(id) {
                     <option value="all" ${node.scope === 'all' ? 'selected' : ''}>全部章节</option>
                 </select>
                 <p style="font-size:0.75rem; color:#888; margin-top:5px;">「作者选定」指章节管理里标记为「目录可见」的章节。</p>
+            </div>
+            <div class="form-group">
+                <label>触发后额外隐藏的章节（勾选 = 隐藏）</label>
+                <div id="ch-hide-list" style="max-height:180px; overflow-y:auto; border:1px solid #444; border-radius:8px; padding:6px 12px; background:#111;">
+                    ${(story.chapters || []).length ? chChecks : '<p style="color:#888; padding:10px;">暂无章节</p>'}
+                </div>
+            </div>
+            <div class="form-group">
+                <label>自定义开屏文案（每行一句，留空用全局）</label>
+                <textarea id="e-node-chintro-lines" style="width:100%; min-height:90px; padding:8px; border-radius:5px; border:1px solid #ccc; background:#fff; color:#000;" placeholder="所有的词语，都是雨的旋律">${escapeHtml(node.chIntroLines || '')}</textarea>
+            </div>
+            <div class="form-group">
+                <label>自定义开屏音乐（URL，留空用全局）</label>
+                <input type="text" id="e-node-chintro-music" value="${escapeHtml(node.chIntroMusic || '')}" placeholder="https://... .mp3" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;">
+            </div>
+            <div class="form-group">
+                <label>文案间隔（秒，留空用全局）</label>
+                <input type="number" id="e-node-chintro-interval" min="1" max="30" value="${node.chIntroInterval != null ? escapeHtml(String(node.chIntroInterval)) : ''}" placeholder="3" style="width:120px; padding:8px; border-radius:5px; border:1px solid #ccc;">
             </div>
         `;
     }
@@ -2826,14 +2945,16 @@ function editNode(id) {
         }
         else if (n.type === 'figure') {
             n.action = document.getElementById('e-node-figure-action').value;
-            n.pos = document.getElementById('e-node-figure-pos').value;
+            delete n.pos;
             if (n.action === 'show') {
                 n.img = document.getElementById('e-node-img').value;
                 const stageImg = document.getElementById('fig-stage-img');
                 if (stageImg) {
                     const fx = Number(stageImg.dataset.figX);
+                    const fy = Number(stageImg.dataset.figY);
                     const fs = Number(stageImg.dataset.figScale);
-                    n.figX = Number.isFinite(fx) ? fx : defaultFigureX(n.pos);
+                    n.figX = Number.isFinite(fx) ? fx : 50;
+                    n.figY = Number.isFinite(fy) ? fy : 0;
                     n.figScale = Number.isFinite(fs) ? fs : 1;
                 }
             }
@@ -2904,6 +3025,13 @@ function editNode(id) {
         }
         else if (n.type === 'chapter_select') {
             n.scope = document.getElementById('e-node-chscope').value === 'all' ? 'all' : 'visible';
+            n.chHidden = Array.from(document.querySelectorAll('#ch-hide-list .ch-hide-cb:checked')).map(cb => cb.value).filter(Boolean);
+            n.chIntroLines = document.getElementById('e-node-chintro-lines').value;
+            n.chIntroMusic = document.getElementById('e-node-chintro-music').value.trim();
+            const iv = document.getElementById('e-node-chintro-interval').value;
+            const ivNum = Number(iv);
+            if (iv !== '' && Number.isFinite(ivNum)) n.chIntroInterval = Math.max(1, Math.min(30, ivNum));
+            else delete n.chIntroInterval;
         }
         else if (n.type === 'sfx') {
             const clearFlag = document.getElementById('clear-sfx-flag').value === '1';
@@ -3368,7 +3496,7 @@ function startPlayer(sid, cid) {
     }
 
     document.getElementById('bg-layer').style.backgroundImage = s.bg ? `url('${s.bg}')` : 'none';
-    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; delete f.dataset.figSrc; delete f.dataset.charId; delete f.dataset.figX; delete f.dataset.figScale; f.style.opacity = ''; f.style.transition = ''; f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES); } });
+    ['left', 'center', 'right'].forEach(pos => { const f = document.getElementById('figure-layer-' + pos); if (f) { f.style.display = 'none'; f.src = ''; delete f.dataset.figSrc; delete f.dataset.charId; delete f.dataset.figX; delete f.dataset.figY; delete f.dataset.figScale; f.style.opacity = ''; f.style.transition = ''; f.classList.remove.apply(f.classList, FIGURE_ANIM_CLASSES); } });
     stopBgmForce();
     stopSfx();
 
@@ -3439,7 +3567,7 @@ function startPlayer(sid, cid) {
                         f.style.display = 'block';
                         f.style.opacity = 1;
                         if (val && typeof val === 'object') {
-                            applyFigureNodeStyle(f, val.x, val.scale);
+                            applyFigureNodeStyle(f, val.x, val.scale, val.y);
                             f.dataset.charId = val.charId || '';
                         }
                     }
@@ -3494,7 +3622,19 @@ function processNode() {
         clearTimeout(autoT); clearTimeout(skipT);
         stopBgmForce(); stopSfx();
         const story = getStories().find(s => s.id === playStoryId);
-        if (story) openChapterSplash(story, { scope: n.scope === 'all' ? 'all' : 'visible', fromPlayer: true });
+        if (story) {
+            const customLines = String(n.chIntroLines || '').split('\n').map(s => s.trim()).filter(Boolean);
+            openChapterSplash(story, {
+                scope: n.scope === 'all' ? 'all' : 'visible',
+                fromPlayer: true,
+                hidden: Array.isArray(n.chHidden) ? n.chHidden.filter(Boolean) : [],
+                customLines,
+                customMusic: n.chIntroMusic || '',
+                customInterval: Number.isFinite(Number(n.chIntroInterval)) ? Number(n.chIntroInterval) : null,
+                triggerChapterId: playChap ? playChap.id : '',
+                triggerNodeId: n.id
+            });
+        }
         return;
     }
 
@@ -3530,29 +3670,29 @@ function processNode() {
         const fLeft = document.getElementById('figure-layer-left');
         const fCenter = document.getElementById('figure-layer-center');
         const fRight = document.getElementById('figure-layer-right');
+        const layers = [fLeft, fCenter, fRight].filter(Boolean);
         let action = n.action || (n.hide ? 'hide' : 'show');
-        let pos = n.pos || (n.hide ? 'all' : 'center');
 
         if (action === 'hide') {
-            if (pos === 'all' || pos === 'left') { if(fLeft) { fLeft.style.opacity = 0; setTimeout(() => { fLeft.style.display = 'none'; delete fLeft.dataset.charId; }, 400); } }
-            if (pos === 'all' || pos === 'center') { if(fCenter) { fCenter.style.opacity = 0; setTimeout(() => { fCenter.style.display = 'none'; delete fCenter.dataset.charId; }, 400); } }
-            if (pos === 'all' || pos === 'right') { if(fRight) { fRight.style.opacity = 0; setTimeout(() => { fRight.style.display = 'none'; delete fRight.dataset.charId; }, 400); } }
+            layers.forEach(f => { f.style.opacity = 0; setTimeout(() => { f.style.display = 'none'; delete f.dataset.charId; }, 400); });
         } else {
-            let targetEl = fCenter;
-            if (pos === 'left') targetEl = fLeft;
-            if (pos === 'right') targetEl = fRight;
+            const figX = typeof n.figX === 'number' ? n.figX : 50;
+            const figY = typeof n.figY === 'number' ? n.figY : 0;
+            const myCharId = n.img ? findFigureCharId(n.img) : '';
+            // 选层：同角色复用同一层 → 否则选空层 → 都占满则用居中
+            let targetEl = myCharId ? layers.find(f => f.dataset.charId === myCharId) : null;
+            if (!targetEl) targetEl = layers.find(f => f.style.display === 'none') || fCenter;
             if (targetEl) {
-                applyFigureNodeStyle(targetEl, typeof n.figX === 'number' ? n.figX : defaultFigureX(pos), n.figScale);
+                applyFigureNodeStyle(targetEl, figX, n.figScale, figY);
                 if (n.img) {
-                    const myCharId = findFigureCharId(n.img);
-                    [fLeft, fCenter, fRight].forEach(other => {
+                    layers.forEach(other => {
                         if (!other || other === targetEl) return;
                         if (other.dataset.charId && other.dataset.charId === myCharId) hideFigureQuickly(other);
                     });
                     targetEl.dataset.charId = myCharId;
                     const mySeq = String((Number(targetEl.dataset.figSeq) || 0) + 1);
                     targetEl.dataset.figSeq = mySeq;
-                    const anim = n.anim || 'fade';
+                    const anim = resolveFigureAnim(n.anim, figX);
                     const run = () => {
                         if (targetEl.dataset.figSeq !== mySeq) return; // 已被同角色的新位置取代
                         targetEl.style.display = 'block';
@@ -3786,6 +3926,7 @@ function showChapterEnd(t) {
         let rh = [];
         try { rh = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e){}
         if (!rh.includes(playChap.id)) { rh.push(playChap.id); safeSetLocal('vn_read_history', JSON.stringify(rh)); }
+        checkChapterFilterClear(playStoryId); // 可见章节读完则恢复正常目录
     }
 
     c.innerHTML = t && t.trim()
