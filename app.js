@@ -2,6 +2,11 @@
 const SUPABASE_URL = 'https://opzllintslozjchwjcjn.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9wemxsaW50c2xvempjaHdqY2puIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjQxNzksImV4cCI6MjEwOTA0MDE3OX0.jrPeGJqWj2oN4hiqjNoSfEsY-U2g06SSEOwmdK6PbAg';
 
+// 开屏配置来自 280 班网站（同一 GitHub Pages 域名），只读取公开的 intro_config
+const INTRO_SB_URL = 'https://gbktpjnitqpwomcprrol.supabase.co';
+const INTRO_SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdia3Rwam5pdHFwd29tY3Bycm9sIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM0MTk2NDIsImV4cCI6MjA5ODk5NTY0Mn0.TIp9NAdDRZrI16Jq_no7Ga9EpX7ooc6b5Ck7r-sNqww';
+const INTRO_CACHE_KEY = 'vn_intro_config_cache';
+
 // ===== 人机验证（hCaptcha）=====
 // 填入你在 hCaptcha 申请的 Sitekey 后即启用人机验证。留空 = 不启用，登录注册不发送 token。
 // 务必同时在 Supabase 控制台：Authentication → Bot and Abuse Protection → 开启 CAPTCHA，
@@ -552,19 +557,42 @@ function initApp() {
         }
     };
 
-    if (typeof window.supabase !== 'undefined') {
+    const bootCloud = () => {
         try {
             supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
             if(statusEl) { statusEl.innerText = '连接云端中...'; statusEl.style.color = '#c0a062'; }
+            try {
+                supabaseClient.auth.onAuthStateChange((event, session) => {
+                    if (session && session.user) currentUser = session.user;
+                    else if (event === 'SIGNED_OUT') currentUser = null;
+                    updateAuthUI();
+                });
+            } catch(e) { /* 旧版本 supabase-js 可能不支持，忽略 */ }
             checkSession().then(doRoute).catch(doRoute);
-            setTimeout(doRoute, 3000);
+            setTimeout(() => { if (!window._initialRouted) doRoute(); }, 3000);
         } catch(e) {
             if(statusEl) statusEl.innerText = '本地模式';
+            updateAuthUI();
             doRoute();
         }
+    };
+
+    if (typeof window.supabase !== 'undefined') {
+        bootCloud();
     } else {
-        if(statusEl) statusEl.innerText = '本地模式';
-        doRoute();
+        // CDN 加载失败时再补一次本地副本，避免被误判成游客状态
+        const s = document.createElement('script');
+        s.src = './supabase.js';
+        s.onload = () => {
+            if (typeof window.supabase !== 'undefined') bootCloud();
+            else { if(statusEl) statusEl.innerText = '本地模式'; updateAuthUI(); doRoute(); }
+        };
+        s.onerror = () => {
+            if(statusEl) statusEl.innerText = '本地模式';
+            updateAuthUI();
+            doRoute();
+        };
+        document.head.appendChild(s);
     }
 
     safeBind('confirm-ok-btn', 'onclick', handleConfirmOk);
@@ -634,6 +662,7 @@ async function checkSession() {
     try {
         const { data: { session } } = await supabaseClient.auth.getSession();
         if (session) { currentUser = session.user; }
+        updateAuthUI();
 
         const statusEl = document.getElementById('cloud-status');
         if(statusEl) { statusEl.innerText = '已连接云端'; statusEl.style.color = '#52c41a'; }
@@ -646,7 +675,11 @@ async function checkSession() {
         updateAuthUI();
         syncOwnStoriesAuthor();
         await pullFromCloud();
+        if (window._initialRouted && !(window.location.hash || '').startsWith('#play')) {
+            router();
+        }
     } catch(e) {
+        updateAuthUI();
         const statusEl = document.getElementById('cloud-status');
         if(statusEl) statusEl.innerText = '连接失败';
     }
@@ -1081,7 +1114,15 @@ function router() {
 
     if (parts[0] === '#workspace') { showView('view-workspace'); renderWorkspace(); }
     else if (parts[0] === '#square') { showView('view-square'); renderSquare(); }
-    else if (parts[0] === '#profile') { showView('view-profile'); renderProfilePage(); }
+    else if (parts[0] === '#profile') {
+        // 未登录访问「我的」时直接拉起登录，而不是渲染一个假主页
+        if ((parts[1] === 'me' || !parts[1]) && !currentUser) {
+            openAuthModal();
+            location.hash = '#workspace';
+            return;
+        }
+        showView('view-profile'); renderProfilePage();
+    }
     else if (parts[0] === '#manage') {
         currentManageId = parts[1];
         const story = localStoriesCache.find(s => s.id === currentManageId);
@@ -1314,8 +1355,8 @@ function renderManageSubPage(page) {
     if (page === 'chapters') {
         const list = story.chapters || [];
         document.getElementById('chapter-list').innerHTML = list.length ? list.map(c => `
-            <div class="list-item"><div class="list-item-content"><h4>${escapeHtml(c.title)}</h4></div>
-            <div class="list-item-actions"><button class="text-btn" onclick="location.hash = '#manage/${currentManageId}/node-editor/${c.id}'">编辑</button><button class="text-btn" style="color:#d9534f; margin-left:10px;" onclick="deleteItem('chapters', '${c.id}')">删除</button></div></div>
+            <div class="list-item"><div class="list-item-content"><h4>${escapeHtml(c.title)}</h4>${c.visible === false ? '<p style="color:#888;font-size:0.8rem;margin-top:4px;">不在目录中显示</p>' : ''}</div>
+            <div class="list-item-actions"><button class="text-btn" style="${c.visible === false ? 'color:#999;' : 'color:#c0a062;'}" onclick="toggleChapterInToc('${c.id}')">${c.visible === false ? '目录隐藏' : '目录可见'}</button><button class="text-btn" style="margin-left:10px;" onclick="location.hash = '#manage/${currentManageId}/node-editor/${c.id}'">编辑</button><button class="text-btn" style="color:#d9534f; margin-left:10px;" onclick="deleteItem('chapters', '${c.id}')">删除</button></div></div>
         `).join('') : `<div style="text-align:center;color:#888;padding:50px;">暂无章节</div>`;
     } else if (page === 'characters') {
         switchCharTab('list');
@@ -1360,6 +1401,18 @@ function renderManageSubPage(page) {
 }
 
 function goTo(sub) { window.location.hash = `#manage/${currentManageId}/${sub}`; }
+function toggleChapterInToc(chapterId) {
+    const stories = getStories();
+    const story = stories.find(s => s.id === currentManageId);
+    if (!story) return;
+    const ch = (story.chapters || []).find(c => c.id === chapterId);
+    if (!ch) return;
+    ch.visible = ch.visible === false; // 隐藏 → 显示；显示 → 隐藏
+    saveStories(stories);
+    renderManageSubPage('chapters');
+    showToast(ch.visible === false ? '该章节已从目录隐藏' : '该章节将在目录中显示');
+}
+
 function deleteItem(type, id) {
     showConfirm("删除确认", "确定要删除吗？", () => {
         const stories = getStories(); const story = stories.find(s => s.id === currentManageId); if(!story) return;
@@ -1823,38 +1876,438 @@ function startStoryFromDetail(story) {
     );
 }
 
-function openChapterList(story) {
-    const chapters = story.chapters || [];
+// ================= 章节选择：雨夜开屏 + 液态玻璃目录 =================
+const INTRO_DEFAULT = {
+    lines: ['所有的词语，都是雨的旋律', '在波纹之中回荡着的，是人的梦', '透过未知的梦境，我们终将理解……'],
+    interval: 3,
+    cover: 'assets/intro-cover.jpg',
+    music: '',
+    mode: 'always',
+    schedules: []
+};
+
+function introTimeToMin(t) {
+    if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return null;
+    const [h, m] = t.split(':').map(Number);
+    if (h > 23 || m > 59) return null;
+    return h * 60 + m;
+}
+
+function normalizeIntroConfig(raw) {
+    const cfg = Object.assign({}, INTRO_DEFAULT, raw || {});
+    const arr = Array.isArray(cfg.lines) ? cfg.lines : String(cfg.lines || '').split('\n');
+    cfg.lines = arr.map(s => String(s).trim()).filter(Boolean).slice(0, 20);
+    if (cfg.lines.length === 0) cfg.lines = INTRO_DEFAULT.lines.slice();
+    cfg.interval = Math.min(30, Math.max(1, Number(cfg.interval) || 3));
+    cfg.cover = String(cfg.cover || '').trim() || INTRO_DEFAULT.cover;
+    cfg.music = String(cfg.music || '').trim();
+    cfg.mode = cfg.mode === 'schedule' ? 'schedule' : 'always';
+    cfg.schedules = (Array.isArray(cfg.schedules) ? cfg.schedules : []).filter(s =>
+        s && introTimeToMin(s.start) !== null && introTimeToMin(s.end) !== null && s.cover
+    );
+    return cfg;
+}
+
+function readIntroConfigCache() {
+    try {
+        const raw = safeGetLocal(INTRO_CACHE_KEY);
+        if (!raw) return null;
+        return normalizeIntroConfig(JSON.parse(raw));
+    } catch(e) { return null; }
+}
+
+async function fetchIntroConfig() {
+    try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 2500);
+        const res = await fetch(
+            `${INTRO_SB_URL}/rest/v1/submissions?status=eq.intro_config&select=content&limit=1`,
+            {
+                headers: { 'apikey': INTRO_SB_KEY, 'Authorization': `Bearer ${INTRO_SB_KEY}` },
+                cache: 'no-store',
+                signal: ctrl.signal
+            }
+        );
+        clearTimeout(timer);
+        if (res.ok) {
+            const rows = await res.json();
+            if (Array.isArray(rows) && rows[0] && rows[0].content) {
+                const raw = typeof rows[0].content === 'string' ? JSON.parse(rows[0].content) : rows[0].content;
+                const cfg = normalizeIntroConfig(raw);
+                safeSetLocal(INTRO_CACHE_KEY, JSON.stringify(cfg));
+                return cfg;
+            }
+        }
+    } catch(e) { /* 读取失败时使用本机缓存或默认配置 */ }
+    return readIntroConfigCache() || normalizeIntroConfig({});
+}
+
+function pickIntroCover(cfg) {
+    if (cfg.mode === 'schedule' && cfg.schedules.length) {
+        const now = new Date();
+        const cur = now.getHours() * 60 + now.getMinutes();
+        for (const s of cfg.schedules) {
+            const st = introTimeToMin(s.start);
+            const en = introTimeToMin(s.end);
+            if (st === null || en === null) continue;
+            if (st < en) { if (cur >= st && cur < en) return s.cover; }
+            else { if (cur >= st || cur < en) return s.cover; }
+        }
+    }
+    return cfg.cover;
+}
+
+// 封面来自 280 班网站目录，需按同级路径解析
+function resolveIntroCover(cover) {
+    if (!cover) return '';
+    if (/^(https?:|data:|blob:)/.test(cover)) return cover;
+    const c = cover.replace(/^\.?\//, '');
+    if (c.startsWith('assets/') && /\/viewNovel\//.test(location.pathname)) return '../280website/' + c;
+    return c;
+}
+
+function createChapterRain(canvas) {
+    if (!canvas) return { setIntensity() {}, destroy() {} };
+    const ctx = canvas.getContext ? canvas.getContext('2d') : null;
+    if (!ctx) return { setIntensity() {}, destroy() {} };
+    const LAYERS = [
+        { len: [8, 20],  speed: [6, 10],  alpha: [0.06, 0.13], width: 0.6 },
+        { len: [18, 44], speed: [12, 19], alpha: [0.10, 0.20], width: 0.9 },
+        { len: [35, 85], speed: [20, 32], alpha: [0.15, 0.30], width: 1.2 }
+    ];
+    let w = 0, h = 0, drops = [], intensity = 0.6, raf = null;
+    function makeDrop(initial) {
+        const r = Math.random();
+        const layer = r < 0.45 ? 0 : (r < 0.8 ? 1 : 2);
+        const L = LAYERS[layer];
+        return {
+            x: Math.random() * w * 1.25 - w * 0.12,
+            y: initial ? Math.random() * h : -Math.random() * h * 0.5,
+            len: L.len[0] + Math.random() * (L.len[1] - L.len[0]),
+            speed: L.speed[0] + Math.random() * (L.speed[1] - L.speed[0]),
+            alpha: L.alpha[0] + Math.random() * (L.alpha[1] - L.alpha[0]),
+            width: L.width * (0.8 + Math.random() * 0.5)
+        };
+    }
+    function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = canvas.clientWidth || window.innerWidth;
+        h = canvas.clientHeight || window.innerHeight;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const target = Math.max(300, Math.min(650, Math.round(w * h / 1300)));
+        while (drops.length < target) drops.push(makeDrop(true));
+        if (drops.length > target) drops.length = target;
+    }
+    function loop() {
+        ctx.clearRect(0, 0, w, h);
+        ctx.lineCap = 'round';
+        const count = Math.floor(drops.length * intensity);
+        for (let i = 0; i < count; i++) {
+            const d = drops[i];
+            d.y += d.speed;
+            d.x += d.speed * 0.24;
+            if (d.y > h + 70 || d.x > w + 70) { drops[i] = makeDrop(false); continue; }
+            const dx = d.len * 0.24;
+            ctx.beginPath();
+            ctx.strokeStyle = `rgba(214,230,248,${d.alpha})`;
+            ctx.lineWidth = d.width;
+            ctx.moveTo(d.x, d.y);
+            ctx.lineTo(d.x - dx, d.y - d.len);
+            ctx.stroke();
+        }
+        raf = requestAnimationFrame(loop);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+    loop();
+    return {
+        setIntensity(v) { intensity = Math.max(0, Math.min(1, v)); },
+        destroy() {
+            cancelAnimationFrame(raf);
+            window.removeEventListener('resize', resize);
+        }
+    };
+}
+
+let chapterOverlayState = null;
+
+function _chapterJumpToCover() {
+    const st = chapterOverlayState;
+    if (!st || st.phase !== 'lines') return;
+    const overlay = document.getElementById('chapter-overlay');
+    st.phase = 'cover';
+    st.timers.forEach(clearTimeout);
+    st.timers = [];
+    st.lineEls.forEach(el => { el.classList.remove('show'); el.classList.add('out'); });
+    overlay.classList.add('revealed', 'ready');
+    st.canEnter = true;
+    if (st.rain) st.rain.setIntensity(0.6);
+    const bg = document.getElementById('ch-bg');
+    if (bg) bg.style.filter = '';
+    const enterEl = document.getElementById('ch-enter');
+    if (enterEl) enterEl.classList.add('show');
+    setTimeout(() => {
+        st.lineEls.forEach(el => el.remove());
+        st.lineEls = [];
+    }, 900);
+}
+
+function renderChapterSelectPanel(story, scope) {
+    const listEl = document.getElementById('ch-select-list');
+    if (!listEl) return;
+    const titleEl = document.getElementById('ch-story-title');
+    if (titleEl) titleEl.innerText = story.title || '章节选择';
+
+    let chapters = story.chapters || [];
+    if (scope !== 'all') chapters = chapters.filter(c => c.visible !== false);
+
     const pts = getResumePoints();
     const rp = pts[story.id];
-    const readHistory = JSON.parse(safeGetLocal('vn_read_history') || '[]');
+    let readHistory = [];
+    try { readHistory = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e) {}
 
-    let html = '<div style="max-height:60vh; overflow-y:auto; padding-right:5px; margin-top:-5px;">';
-    if (chapters.length === 0) {
-        html += '<div style="color:#888; text-align:center; padding:30px;">暂无章节</div>';
-    } else {
-        chapters.forEach((c, i) => {
-            const isCurrent = rp && rp.chapterId === c.id;
-            const isRead = readHistory.includes(c.id);
-            let badge = '';
-            if (isCurrent) badge = ' <span style="color:#c0a062; font-size:0.75rem;">[上次看到]</span>';
-            else if (isRead) badge = ' <span style="color:#52c41a; font-size:0.75rem;">[已读]</span>';
-
-            html += `
-                <div style="display:flex; align-items:center; padding:14px 10px; border-bottom:1px solid #333; cursor:pointer; transition:0.2s;" onmouseover="this.style.background='rgba(192,160,98,0.15)'" onmouseout="this.style.background=''" onclick="jumpToChapter('${story.id}', '${c.id}')">
-                    <span style="color:#888; margin-right:15px; min-width:30px; font-family: monospace;">${String(i+1).padStart(2, '0')}.</span>
-                    <span style="flex:1; color:#fff; word-break:break-word;">${escapeHtml(c.title)}${badge}</span>
-                    <span style="color:#c0a062; font-size:1.1rem; margin-left:10px;"></span>
-                </div>
-            `;
-        });
+    if (!chapters.length) {
+        listEl.innerHTML = '<div class="ch-select-empty">暂无可选章节</div>';
+        return;
     }
-    html += '</div>';
 
-    openModal("目录", html, () => {});
-    const btn = document.getElementById('modal-confirm-btn');
-    if (btn) btn.innerText = '关闭';
+    listEl.innerHTML = chapters.map((c, i) => {
+        let badge = '';
+        if (rp && rp.chapterId === c.id) badge = '<span class="ch-select-badge current">上次看到</span>';
+        else if (readHistory.includes(c.id)) badge = '<span class="ch-select-badge read">已读</span>';
+        return `<button class="ch-select-item" type="button" onclick="selectChapterFromPanel('${story.id}', '${c.id}')">
+            <span class="ch-select-index">${String(i + 1).padStart(2, '0')}</span>
+            <span class="ch-select-title">${escapeHtml(c.title || '未命名章节')}</span>
+            ${badge}
+        </button>`;
+    }).join('');
 }
+
+function _chapterOpenPanel() {
+    const st = chapterOverlayState;
+    if (!st) return;
+    if (st.phase === 'lines') return _chapterJumpToCover();
+    if (!st.canEnter || st.phase === 'panel') return;
+    st.phase = 'panel';
+    const overlay = document.getElementById('chapter-overlay');
+    overlay.classList.add('panel-on');
+    const enterEl = document.getElementById('ch-enter');
+    if (enterEl) enterEl.classList.remove('show');
+    st.lineEls.forEach(el => { el.classList.remove('show'); el.classList.add('out'); });
+    const story = getStories().find(s => s.id === st.storyId);
+    if (story) renderChapterSelectPanel(story, st.scope);
+}
+
+function _chapterHandleTap() {
+    const st = chapterOverlayState;
+    if (!st) return;
+    if (st.phase === 'lines') _chapterJumpToCover();
+    else if (st.phase === 'cover') _chapterOpenPanel();
+}
+
+function closeChapterOverlay(silent) {
+    const overlay = document.getElementById('chapter-overlay');
+    const st = chapterOverlayState;
+    if (st) {
+        st.timers.forEach(clearTimeout);
+        st.timers = [];
+        if (st.rain) { try { st.rain.destroy(); } catch(e) {} }
+        if (st.audio) { try { st.audio.pause(); } catch(e) {} }
+        if (st.unlock) {
+            window.removeEventListener('pointerdown', st.unlock);
+            window.removeEventListener('keydown', st.unlock);
+        }
+    }
+    chapterOverlayState = null;
+    if (overlay) {
+        overlay.classList.remove('active', 'revealed', 'ready', 'panel-on', 'rain-on');
+        overlay.setAttribute('aria-hidden', 'true');
+        const lines = document.getElementById('ch-lines');
+        if (lines) lines.innerHTML = '';
+        const enterEl = document.getElementById('ch-enter');
+        if (enterEl) enterEl.classList.remove('show');
+        const listEl = document.getElementById('ch-select-list');
+        if (listEl) listEl.innerHTML = '';
+    }
+    document.body.style.overflow = '';
+    if (!silent) {
+        const hash = window.location.hash || '';
+        if (hash.startsWith('#play')) {
+            const sid = hash.split('/')[1] || '';
+            window._pendingResume = null;
+            location.hash = sid ? `#detail/${sid}` : '#workspace';
+        }
+    }
+}
+
+function closeChapterSelect() {
+    closeChapterOverlay(false);
+}
+
+function selectChapterFromPanel(storyId, chapterId) {
+    closeChapterOverlay(true);
+    window._pendingResume = null;
+    window._isPreview = false;
+    currentVars = [];
+    clearPlayState(storyId);
+    clearResumePoint(storyId);
+    const target = `#play/${storyId}/${chapterId}`;
+    if (window.location.hash === target) startPlayer(storyId, chapterId);
+    else window.location.hash = target;
+}
+
+async function openChapterSplash(story, opts) {
+    opts = opts || {};
+    if (!story) return;
+    const overlay = document.getElementById('chapter-overlay');
+    if (!overlay) return;
+
+    closeChapterOverlay(true);
+
+    const bg = document.getElementById('ch-bg');
+    const linesWrap = document.getElementById('ch-lines');
+    const enterEl = document.getElementById('ch-enter');
+    const soundBtn = document.getElementById('ch-sound');
+    const listEl = document.getElementById('ch-select-list');
+    if (listEl) listEl.innerHTML = '';
+    const titleEl = document.getElementById('ch-story-title');
+    if (titleEl) titleEl.innerText = story.title || '章节选择';
+
+    overlay.classList.add('active');
+    overlay.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+
+    const st = {
+        storyId: story.id,
+        scope: opts.scope === 'all' ? 'all' : 'visible',
+        fromPlayer: !!opts.fromPlayer,
+        timers: [],
+        rain: null,
+        audio: null,
+        unlock: null,
+        phase: 'lines',
+        canEnter: false,
+        lineEls: []
+    };
+    chapterOverlayState = st;
+
+    let cfg;
+    try { cfg = await fetchIntroConfig(); } catch(e) { cfg = normalizeIntroConfig({}); }
+    if (chapterOverlayState !== st) return;
+
+    const cover = resolveIntroCover(pickIntroCover(cfg));
+    if (cover) {
+        bg.style.backgroundImage = `url("${cover.replace(/"/g, '%22')}")`;
+        const preload = new Image();
+        preload.src = cover;
+    } else {
+        bg.style.backgroundImage = 'none';
+    }
+    bg.style.filter = 'blur(34px) brightness(.32) saturate(.8)';
+
+    const musicUrl = (cfg.music || '').trim();
+    if (musicUrl) {
+        const audio = new Audio(musicUrl);
+        audio.loop = true;
+        audio.volume = 0.55;
+        audio.preload = 'auto';
+        st.audio = audio;
+        const tryPlay = () => { const p = audio.play(); if (p && p.catch) p.catch(() => {}); };
+        tryPlay();
+        st.unlock = () => {
+            tryPlay();
+            window.removeEventListener('pointerdown', st.unlock);
+            window.removeEventListener('keydown', st.unlock);
+        };
+        window.addEventListener('pointerdown', st.unlock);
+        window.addEventListener('keydown', st.unlock);
+        if (soundBtn) {
+            soundBtn.style.display = 'flex';
+            soundBtn.classList.remove('muted');
+            soundBtn.onclick = (e) => {
+                e.stopPropagation();
+                audio.muted = !audio.muted;
+                soundBtn.classList.toggle('muted', audio.muted);
+            };
+        }
+    } else if (soundBtn) {
+        soundBtn.style.display = 'none';
+    }
+
+    const interval = cfg.interval * 1000;
+    const total = cfg.lines.length * interval;
+    st.rain = createChapterRain(document.getElementById('ch-rain'));
+    st.rain.setIntensity(0.8);
+    requestAnimationFrame(() => overlay.classList.add('rain-on'));
+
+    linesWrap.innerHTML = '';
+    st.lineEls = cfg.lines.map(text => {
+        const el = document.createElement('div');
+        el.className = 'ch-line';
+        el.textContent = text;
+        linesWrap.appendChild(el);
+        return el;
+    });
+
+    st.lineEls.forEach((el, i) => {
+        const progress = (i + 1) / st.lineEls.length;
+        st.timers.push(setTimeout(() => {
+            if (chapterOverlayState !== st) return;
+            st.lineEls.forEach(other => other.classList.remove('show'));
+            el.classList.add('show');
+            el.classList.remove('out');
+            if (st.rain) st.rain.setIntensity(0.7 + 0.3 * progress);
+            bg.style.filter = `blur(${30 - 18 * progress}px) brightness(${0.34 + 0.12 * progress}) saturate(.85)`;
+        }, i * interval));
+
+        const hideAt = (i + 1) * interval - Math.min(800, interval * 0.28);
+        st.timers.push(setTimeout(() => {
+            if (chapterOverlayState !== st) return;
+            el.classList.remove('show');
+            el.classList.add('out');
+        }, hideAt));
+    });
+
+    st.timers.push(setTimeout(() => {
+        if (chapterOverlayState !== st) return;
+        st.phase = 'cover';
+        overlay.classList.add('revealed');
+        if (st.rain) st.rain.setIntensity(0.6);
+        bg.style.filter = '';
+    }, total));
+
+    st.timers.push(setTimeout(() => {
+        if (chapterOverlayState !== st) return;
+        st.canEnter = true;
+        overlay.classList.add('ready');
+        if (enterEl) enterEl.classList.add('show');
+    }, total + 1500));
+}
+
+function openChapterList(story) {
+    openChapterSplash(story, { scope: 'visible' });
+}
+
+// 开屏的点击 / 键盘交互只绑定一次
+(function bindChapterOverlay() {
+    const overlay = document.getElementById('chapter-overlay');
+    if (!overlay) return;
+    overlay.addEventListener('click', (e) => {
+        if (e.target.closest('.ch-select-panel, .ch-select-close, .ch-sound')) return;
+        _chapterHandleTap();
+    });
+    window.addEventListener('keydown', (e) => {
+        if (!chapterOverlayState) return;
+        if (e.key === 'Escape') { closeChapterOverlay(false); return; }
+        if (chapterOverlayState.phase === 'panel') return;
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            _chapterHandleTap();
+        }
+    });
+})();
 
 function jumpToChapter(storyId, chapterId) {
     closeModal();
@@ -1962,6 +2415,7 @@ function renderNodeEditor() {
             content += `</div>`;
         }
         else if (node.type === 'end') content = `结局: ${node.text ? escapeHtml(node.text.substring(0, 10)) + '...' : '未命名'}`;
+        else if (node.type === 'chapter_select') content = `章节选择: ${node.scope === 'all' ? '全部章节' : '仅作者选定'}`;
         else if (node.type === 'start') content = `开始${node.entryKey ? ` [${escapeHtml(node.entryKey)}]` : ''}`;
         else content = '开始';
 
@@ -1970,7 +2424,7 @@ function renderNodeEditor() {
         const ins = chapter.edges.filter(e => e.to === node.id);
 
         if (node.type !== 'start' && ins.length === 0) errs.push('缺少入口连线');
-        if (node.type !== 'end' && outs.length === 0) errs.push('缺少出口连线');
+        if (node.type !== 'end' && node.type !== 'chapter_select' && outs.length === 0) errs.push('缺少出口连线');
         if (node.type === 'branch' && outs.length < node.options.length) errs.push(`分支有${node.options.length}项，但只连了${outs.length}条线`);
         if (node.type === 'end' && outs.length > 0) errs.push('结局节点不应有出口');
 
@@ -1992,7 +2446,7 @@ function renderNodeEditor() {
                 const topPct = (i + 1) / (outCount + 1) * 100;
                 outPort += `<div class="node-port port-out" style="right:-10px; top:${topPct}%; transform:translateY(-50%);" data-node="${node.id}" data-branch="${i}" data-dir="right"></div>`;
             }
-        } else if (node.type !== 'end') {
+        } else if (node.type !== 'end' && node.type !== 'chapter_select') {
             outPort = `<div class="node-port port-out" style="right:-10px; top:50%;" data-node="${node.id}" data-dir="right"></div>`;
         }
 
@@ -2326,6 +2780,21 @@ function editNode(id) {
             <div style="text-align:right;margin-top:10px;"><button class="text-btn" style="color:#d9534f;" onclick="document.getElementById('clear-sfx-flag').value='1'; showToast('点击确定后停止 / 清空音效');">停止 / 清空</button><input type="hidden" id="clear-sfx-flag" value="0"></div>
         `;
     }
+    else if (node.type === 'chapter_select') {
+        html = `
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
+                播放到该节点时会暂停剧情，播放雨夜开屏后回到章节选择页面。选择章节后从该章开头继续阅读。
+            </p>
+            <div class="form-group">
+                <label>目录显示范围</label>
+                <select id="e-node-chscope" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;">
+                    <option value="visible" ${node.scope !== 'all' ? 'selected' : ''}>仅作者选定的章节</option>
+                    <option value="all" ${node.scope === 'all' ? 'selected' : ''}>全部章节</option>
+                </select>
+                <p style="font-size:0.75rem; color:#888; margin-top:5px;">「作者选定」指章节管理里标记为「目录可见」的章节。</p>
+            </div>
+        `;
+    }
     else if (node.type === 'branch') {
         html = `
             <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">
@@ -2432,6 +2901,9 @@ function editNode(id) {
                 n.bgm = urlInput.value.trim();
                 showToast("BGM 链接已保存");
             }
+        }
+        else if (n.type === 'chapter_select') {
+            n.scope = document.getElementById('e-node-chscope').value === 'all' ? 'all' : 'visible';
         }
         else if (n.type === 'sfx') {
             const clearFlag = document.getElementById('clear-sfx-flag').value === '1';
@@ -3014,6 +3486,18 @@ function processNode() {
     if (n.type === 'end') { showChapterEnd(n.text || ""); return; }
     if (n.type === 'start') { nextNode(); return; }
 
+    if (n.type === 'chapter_select') {
+        // 到达「章节选择」节点：停在这里，播放雨夜开屏后回到章节目录
+        document.getElementById('textbox-container').style.display = 'none';
+        document.getElementById('choices-container').innerHTML = '';
+        document.getElementById('choices-container').style.display = 'none';
+        clearTimeout(autoT); clearTimeout(skipT);
+        stopBgmForce(); stopSfx();
+        const story = getStories().find(s => s.id === playStoryId);
+        if (story) openChapterSplash(story, { scope: n.scope === 'all' ? 'all' : 'visible', fromPlayer: true });
+        return;
+    }
+
     if ((n.type === 'dialogue' || n.type === 'narration') && n.setVars) {
         const varsToAdd = splitConditions(n.setVars);
         varsToAdd.forEach(v => { if (!currentVars.includes(v)) currentVars.push(v); });
@@ -3153,6 +3637,7 @@ function nextLine() {
 
 document.getElementById('textbox-container').onclick = nextLine;
 document.addEventListener('keydown', (e) => {
+    if (chapterOverlayState) return; // 章节选择开屏期间不推进剧情
     if (document.getElementById('view-player').classList.contains('active') && (e.code === 'Space' || e.code === 'Enter')) nextLine();
 });
 
