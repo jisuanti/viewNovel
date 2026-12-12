@@ -905,6 +905,43 @@ input::placeholder, textarea::placeholder { color: rgba(220,220,235,.38) !import
 }
 #chapter-overlay.revealed .ch-fog { opacity: .24; }
 @keyframes chFogDrift { from { transform: translate3d(-3%,1.5%,0) scale(1.02); } to { transform: translate3d(3%,-1.5%,0) scale(1.1); } }
+
+/* 多层极光辉光：营造 milthm 式梦境雨夜深度（仅魔王战开屏 .revealed 时显现，普通目录不显示） */
+.ch-aurora {
+    position: absolute; inset: -12%; pointer-events: none; opacity: 0;
+    background:
+        radial-gradient(ellipse 62% 48% at 28% 22%, rgba(120,158,210,.26), transparent 66%),
+        radial-gradient(ellipse 58% 44% at 74% 28%, rgba(150,128,192,.20), transparent 62%),
+        radial-gradient(ellipse 78% 42% at 50% 96%, rgba(74,104,148,.30), transparent 72%);
+    filter: blur(22px);
+    mix-blend-mode: screen;
+    transition: opacity 2.6s ease;
+    animation: chAuroraDrift 34s ease-in-out infinite alternate;
+    will-change: transform, opacity;
+}
+#chapter-overlay.revealed .ch-aurora { opacity: .95; }
+@keyframes chAuroraDrift {
+    from { transform: translate3d(-2.5%, -1.2%, 0) scale(1.06); }
+    to   { transform: translate3d(2.5%, 1.6%, 0) scale(1.14); }
+}
+
+/* 漂浮光尘：雨夜中的微光粒子 */
+.ch-dust { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 2s ease; overflow: hidden; }
+#chapter-overlay.revealed .ch-dust { opacity: 1; }
+.ch-dust span {
+    position: absolute; bottom: -5%; border-radius: 50%;
+    background: rgba(222,234,250,.75);
+    box-shadow: 0 0 7px rgba(180,210,250,.65);
+    animation: chDustFloat linear infinite;
+    will-change: transform, opacity;
+}
+@keyframes chDustFloat {
+    0%   { transform: translateY(0) translateX(0); opacity: 0; }
+    8%   { opacity: .85; }
+    88%  { opacity: .55; }
+    100% { transform: translateY(-115vh) translateX(26px); opacity: 0; }
+}
+
 #ch-rain { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: blur(.6px); opacity: 0; transition: opacity 2.2s ease; }
 #chapter-overlay.rain-on #ch-rain { opacity: 1; }
 .ch-lines { position: absolute; inset: 0; pointer-events: none; }

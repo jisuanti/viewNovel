@@ -1090,6 +1090,13 @@ async function uploadToCloud(storyId) {
     }
 }
 
+// 编辑界面快捷保存到云端（无需退回工作台再点更新）
+function quickSaveToCloud() {
+    if (!currentManageId) { showToast("没有可保存的作品"); return; }
+    saveStories(getStories()); // 确保本地缓存为最新
+    uploadToCloud(currentManageId);
+}
+
 // ================= 路由与核心 =================
 function router() {
     const hash = window.location.hash || '#workspace';
@@ -1265,9 +1272,15 @@ const saveStories = (data) => { if (!Array.isArray(data)) return; localStoriesCa
 function renderWorkspace() {
     const container = document.getElementById('workspace-list');
     if (!container) return;
-    if (localStoriesCache.length === 0) { container.innerHTML = '<div style="color:#888; padding:50px; text-align:center; width:100%;">暂无数据。尝试创建或从云端拉取。</div>'; return; }
+    // 工作台只展示「我的作品」：自己发布的 + 本地未绑定草稿；未登录时为空
+    const mine = localStoriesCache.filter(s => (currentUser && s.user_id === currentUser.id) || !s.user_id);
+    if (mine.length === 0) {
+        const tip = currentUser ? '暂无作品，点击「创建新小说」开始创作吧' : '登录后即可在这里管理你的作品';
+        container.innerHTML = `<div style="color:#888; padding:60px 20px; text-align:center; width:100%;">${tip}</div>`;
+        return;
+    }
 
-    container.innerHTML = localStoriesCache.map(s => {
+    container.innerHTML = mine.map(s => {
         const isMine = currentUser && s.user_id === currentUser.id;
         const isUnbound = !s.user_id;
         const au = displayAuthorOf(s);
@@ -1295,7 +1308,14 @@ function renderWorkspace() {
 }
 
 function renderSquare() {
-    const list = localStoriesCache.filter(s => s.is_draft === false && s.status === 'public');
+    const q = ((document.getElementById('square-search') || {}).value || '').trim().toLowerCase();
+    let list = localStoriesCache.filter(s => s.is_draft === false && s.status === 'public');
+    if (q) {
+        list = list.filter(s => {
+            const au = displayAuthorOf(s);
+            return (s.title || '').toLowerCase().includes(q) || (au.name || '').toLowerCase().includes(q);
+        });
+    }
     const el = document.getElementById('story-list');
     if(el) {
         el.innerHTML = list.map(s => {
@@ -1305,7 +1325,7 @@ function renderSquare() {
                 <img src="${s.cover || 'https://images.unsplash.com/photo-1605806616949-1e87b487cb2a?q=80&w=800&auto=format&fit=crop'}" onerror="this.closest('.story-card').classList.add('no-cover');this.remove()">
                 <div class="card-info"><h3>${escapeHtml(s.title)}</h3><p>作者：${escapeHtml(au.name)}</p></div>
             </div>`;
-        }).join('') || '<div style="color:#888; padding:50px;">广场空空如也，快去发布你的作品吧！</div>';
+        }).join('') || `<div style="color:#888; padding:50px; text-align:center;">${q ? '没有找到匹配的作品' : '广场空空如也，快去发布你的作品吧！'}</div>`;
     }
 }
 
@@ -1885,18 +1905,27 @@ function renderDetail(id) {
     }
 
     const btn = document.getElementById('btn-start');
+    const btnRestart = document.getElementById('btn-restart');
     const btnChapters = document.getElementById('btn-chapters');
     const chapters = story.chapters || [];
     if (chapters.length === 0) {
         btn.innerText = "暂无章节"; btn.style.background = "#ccc";
+        btn.style.display = 'inline-block';
         btn.onclick = () => showToast("作者还没写呢！");
+        if (btnRestart) btnRestart.style.display = 'none';
         if (btnChapters) btnChapters.style.display = 'none';
     } else {
         const pts = getResumePoints();
         const rp = pts[story.id];
-        btn.innerText = (rp && rp.chapterId && rp.nodeId) ? "继续观看" : "开始观看";
+        const hasSave = !!(rp && rp.chapterId && rp.nodeId);
+        btn.innerText = hasSave ? "继续阅读" : "开始阅读";
         btn.style.background = "#fff";
+        btn.style.display = 'inline-block';
         btn.onclick = () => startStoryFromDetail(story);
+        if (btnRestart) {
+            btnRestart.style.display = hasSave ? 'inline-block' : 'none';
+            btnRestart.onclick = () => restartStoryFromDetail(story);
+        }
         if (btnChapters) {
             btnChapters.style.display = 'inline-block';
             btnChapters.onclick = () => openChapterList(story);
@@ -1912,6 +1941,7 @@ function startStoryFromDetail(story) {
     const pts = getResumePoints();
     const rp = pts[story.id];
 
+    // 无存档：直接从第一章开始
     if (!rp || !rp.chapterId || !rp.nodeId) {
         window._pendingResume = null;
         const first = chapters.find(c => !isChapterLocked(story, c.id)) || chapters[0];
@@ -1925,53 +1955,52 @@ function startStoryFromDetail(story) {
         const node = (chapter.nodes || []).find(n => n.id === rp.nodeId);
         if (node && node.type === 'end') isAtEnd = true;
     }
-
     const chapterTitle = (chapter || {}).title || '未知章节';
-    
-    if (isAtEnd) {
-        if (rp.lastBranchNodeId) {
-            showConfirm(
-                "上次已看完结局",
-                `检测到你上次已经看完了《${chapterTitle}》的结局。\n\n点「确定」回到本章最后一个选择点重新选择\n点「取消」留在当前页面\n\n（若想从头看，请点击旁边的【目录】重新选择章节）`,
-                () => {
-                    rp.nodeId = rp.lastBranchNodeId;
-                    rp.vars = rp.lastBranchVars ? [...rp.lastBranchVars] : [];
-                    delete rp.lastBranchNodeId;
-                    delete rp.lastBranchVars;
-                    safeSetLocal('vn_resume_points', JSON.stringify(pts));
-                    window._pendingResume = rp;
-                    location.hash = `#play/${story.id}/${rp.chapterId}`;
-                },
-                () => {}
-            );
-            return;
-        } else {
-            showConfirm(
-                "上次已看完结局",
-                `检测到你上次已经看完了《${chapterTitle}》的结局。\n\n点「确定」从本章开头重新阅读\n点「取消」留在当前页面`,
-                () => {
-                    rp.nodeId = null;
-                    delete rp.lastBranchNodeId;
-                    delete rp.lastBranchVars;
-                    safeSetLocal('vn_resume_points', JSON.stringify(pts));
-                    window._pendingResume = rp;
-                    location.hash = `#play/${story.id}/${rp.chapterId}`;
-                },
-                () => {}
-            );
-            return;
-        }
+
+    // 有存档且未到结尾：直接从上次位置继续，不再弹框
+    if (!isAtEnd) {
+        window._pendingResume = rp;
+        location.hash = `#play/${story.id}/${rp.chapterId}`;
+        return;
     }
 
-    showConfirm(
-        "继续阅读？",
-        `检测到上次读到《${chapterTitle}》\n\n点「确定」从上次位置继续\n点「取消」留在当前页面\n\n（若想从头看，请点击旁边的【目录】重新选择章节）`,
-        () => {
-            window._pendingResume = rp;
-            location.hash = `#play/${story.id}/${rp.chapterId}`;
-        },
-        () => {}
-    );
+    // 已看完结局：给出明确选项，文案与按钮行为一致
+    if (rp.lastBranchNodeId) {
+        showConfirm(
+            "已看完结局",
+            `你已经看完了《${chapterTitle}》的结局。\n\n点「确定」回到最后一个选择点重新选择\n点「取消」从头阅读本章`,
+            () => {
+                rp.nodeId = rp.lastBranchNodeId;
+                rp.vars = rp.lastBranchVars ? [...rp.lastBranchVars] : [];
+                delete rp.lastBranchNodeId;
+                delete rp.lastBranchVars;
+                safeSetLocal('vn_resume_points', JSON.stringify(pts));
+                window._pendingResume = rp;
+                location.hash = `#play/${story.id}/${rp.chapterId}`;
+            },
+            () => restartStoryFromDetail(story)
+        );
+    } else {
+        showConfirm(
+            "已看完结局",
+            `你已经看完了《${chapterTitle}》的结局。\n\n点「确定」从头阅读本章\n点「取消」留在当前页面`,
+            () => restartStoryFromDetail(story),
+            () => {}
+        );
+    }
+}
+
+// 独立「从头阅读」：清空存档，从第一章开始
+function restartStoryFromDetail(story) {
+    window._isPreview = false;
+    const chapters = story.chapters || [];
+    if (chapters.length === 0) { showToast("作者还没写呢！"); return; }
+    clearResumePoint(story.id);
+    window._pendingResume = null;
+    currentVars = [];
+    clearPlayState(story.id);
+    const first = chapters.find(c => !isChapterLocked(story, c.id)) || chapters[0];
+    location.hash = `#play/${story.id}/${first.id}`;
 }
 
 // ================= 章节选择：雨夜开屏 + 液态玻璃目录 =================
@@ -2129,6 +2158,24 @@ function createChapterRain(canvas) {
     };
 }
 
+// 生成漂浮光尘粒子（幂等，仅魔王战开屏调用）
+function _populateChDust() {
+    const wrap = document.getElementById('ch-dust');
+    if (!wrap || wrap.children.length) return;
+    const N = 22;
+    for (let i = 0; i < N; i++) {
+        const s = document.createElement('span');
+        s.style.left = (Math.random() * 100) + '%';
+        const size = 1.5 + Math.random() * 2.5;
+        s.style.width = size + 'px';
+        s.style.height = size + 'px';
+        s.style.animationDuration = (9 + Math.random() * 13) + 's';
+        s.style.animationDelay = (-Math.random() * 20) + 's';
+        s.style.opacity = (0.3 + Math.random() * 0.5);
+        wrap.appendChild(s);
+    }
+}
+
 let chapterOverlayState = null;
 
 // ---- 章节解锁（魔王曲逻辑）：勾选的章节平时锁定为 ???，读到触发节点后永久解锁 ----
@@ -2186,7 +2233,7 @@ function _chapterJumpToCover() {
     }, 900);
 }
 
-function renderChapterSelectPanel(story, scope) {
+function renderChapterSelectPanel(story, scope, bossMode) {
     const listEl = document.getElementById('ch-select-list');
     if (!listEl) return;
     const titleEl = document.getElementById('ch-story-title');
@@ -2194,7 +2241,8 @@ function renderChapterSelectPanel(story, scope) {
 
     let chapters = story.chapters || [];
     if (scope !== 'all') chapters = chapters.filter(c => c.visible !== false);
-    // 不再从目录移除任何章节；待解锁的「魔王章节」显示为锁定卡片
+    // 普通目录：未解锁的「魔王章节」直接隐藏，不显示「？？？」锁定卡
+    if (!bossMode) chapters = chapters.filter(c => !isChapterLocked(story, c.id));
 
     const pts = getResumePoints();
     const rp = pts[story.id];
@@ -2208,7 +2256,7 @@ function renderChapterSelectPanel(story, scope) {
     }
 
     listEl.innerHTML = chapters.map((c, i) => {
-        const locked = isChapterLocked(story, c.id);
+        const locked = bossMode && isChapterLocked(story, c.id);
         if (locked) {
             return `<div class="ch-select-item locked" aria-disabled="true">
                 <span class="ch-select-index">??</span>
@@ -2240,7 +2288,7 @@ function _chapterOpenPanel() {
     if (enterEl) enterEl.classList.remove('show');
     st.lineEls.forEach(el => { el.classList.remove('show'); el.classList.add('out'); });
     const story = getStories().find(s => s.id === st.storyId);
-    if (story) renderChapterSelectPanel(story, st.scope);
+    if (story) renderChapterSelectPanel(story, st.scope, st.fromPlayer);
 }
 
 function _chapterHandleTap() {
@@ -2337,6 +2385,17 @@ async function openChapterSplash(story, opts) {
     };
     chapterOverlayState = st;
 
+    // 普通目录（详情页「目录」按钮，非节点触发）：直接显示列表，跳过雨夜开屏与锁定卡
+    if (!st.fromPlayer) {
+        const bgEl = document.getElementById('ch-bg');
+        if (bgEl) { bgEl.style.backgroundImage = 'none'; bgEl.style.filter = ''; }
+        overlay.classList.add('panel-on');
+        st.phase = 'panel';
+        st.canEnter = true;
+        renderChapterSelectPanel(story, st.scope, false);
+        return;
+    }
+
     // 节点触发时永久解锁指定的「魔王章节」，并在目录里以 NEW 角标标出
     if (opts.fromPlayer && Array.isArray(opts.unlock) && opts.unlock.length) {
         st.freshUnlock = unlockChapters(story.id, opts.unlock.slice());
@@ -2400,6 +2459,7 @@ async function openChapterSplash(story, opts) {
     const total = cfg.lines.length * interval;
     st.rain = createChapterRain(document.getElementById('ch-rain'));
     st.rain.setIntensity(0.8);
+    _populateChDust();
     requestAnimationFrame(() => overlay.classList.add('rain-on'));
 
     linesWrap.innerHTML = '';
@@ -3471,7 +3531,8 @@ function exportData() {
 }
 
 function importData(e) {
-    const f = e.target.files[0];
+    const input = e.target;
+    const f = input.files[0];
     if(!f) return;
     const r = new FileReader();
     r.onload = (ev) => {
@@ -3479,20 +3540,24 @@ function importData(e) {
             let imp = JSON.parse(ev.target.result);
             if(!Array.isArray(imp)) imp = imp.stories || [imp];
             let nc = [...localStoriesCache];
+            let added = 0, updated = 0;
             imp.forEach(x => {
-                if(x.id && x.title) {
+                if(x && x.id && x.title) {
                     const idx = nc.findIndex(y => y.id === x.id);
-                    if(idx === -1) nc.push(x);
-                    else nc[idx] = x;
+                    if(idx === -1) { nc.push(x); added++; }
+                    else { nc[idx] = x; updated++; }
                 }
             });
             saveStories(nc);
             renderWorkspace();
-            showToast("导入成功");
+            showToast(`导入成功：新增 ${added} 篇，更新 ${updated} 篇`);
         } catch(err) {
-            showToast("格式错误");
+            showToast("格式错误，请选择正确的备份文件");
+        } finally {
+            input.value = ''; // 允许重复导入同一文件
         }
     };
+    r.onerror = () => { showToast("读取文件失败"); input.value = ''; };
     r.readAsText(f);
 }
 
@@ -4494,41 +4559,6 @@ function renderRelationshipGraph() {
         svg += `<g transform="translate(${n.x}, ${n.y})"><circle r="45" fill="#fff" stroke="#c0a062" stroke-width="2"/><text y="5" fill="#333" font-size="15" font-weight="bold" text-anchor="middle">${escapeHtml(n.name)}</text></g>`;
     });
     area.innerHTML = svg + `</svg>`;
-}
-
-function exportData() {
-    const dataStr = JSON.stringify(localStoriesCache, null, 2);
-    const blob = new Blob([dataStr], {type: "application/json"});
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `backup.json`;
-    a.click();
-}
-
-function importData(e) {
-    const f = e.target.files[0];
-    if(!f) return;
-    const r = new FileReader();
-    r.onload = (ev) => {
-        try {
-            let imp = JSON.parse(ev.target.result);
-            if(!Array.isArray(imp)) imp = imp.stories || [imp];
-            let nc = [...localStoriesCache];
-            imp.forEach(x => {
-                if(x.id && x.title) {
-                    const idx = nc.findIndex(y => y.id === x.id);
-                    if(idx === -1) nc.push(x);
-                    else nc[idx] = x;
-                }
-            });
-            saveStories(nc);
-            renderWorkspace();
-            showToast("导入成功");
-        } catch(err) {
-            showToast("格式错误");
-        }
-    };
-    r.readAsText(f);
 }
 
 // ================= 预览入口（单独处理） =================

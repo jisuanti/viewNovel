@@ -83,6 +83,9 @@
             <h1>故事广场</h1>
             <button class="btn-gold btn-home-entry" onclick="goMainNav('#profile/me')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg>个人主页</button>
         </header>
+        <div style="max-width:1000px; margin:0 auto 18px; padding:0 20px;">
+            <input id="square-search" type="search" placeholder="搜索小说名或作者名" oninput="renderSquare()" style="width:100%; padding:12px 18px; border-radius:999px; border:1px solid rgba(255,255,255,.15); background:rgba(255,255,255,.06); color:#eee; font-size:0.95rem; outline:none; -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px); box-sizing:border-box;">
+        </div>
         <div class="story-grid" id="story-list"></div>
     </div>
 
@@ -104,6 +107,7 @@
                 <div class="manage-card" onclick="goTo('wiki')"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5S9.5 4.5 4 4.5v14c5.5 0 8 2 8 2s2.5-2 8-2v-14c-5.5 0-8 2-8 2z"/><path d="M12 6.5v14"/></svg></div><h3>百科词条</h3><p>设定世界观资料</p></div>
             </div>
             <div class="bottom-bar">
+                <button class="btn-gold" style="background:linear-gradient(135deg,#4f7dff,#7a5cff); color:#fff;" onclick="quickSaveToCloud()">保存到云端</button>
                 <button class="btn-gold" onclick="goTo('edit')">编辑信息</button>
                 <div class="visibility-toggle" id="status-toggle">
                     <span data-status="private" onclick="changeStatus('private')">私密</span>
@@ -133,6 +137,7 @@
             <div style="flex:1;"></div>
             <button class="glass-btn" style="background:rgba(252,249,242,0.6); color:#c0a062; border-color:#c0a062;" onclick="autoLayout()">一键排版</button>
             <button class="btn-gold" style="padding: 8px 20px; margin-left: 10px;" onclick="previewChapter()">预览本章</button>
+            <button class="btn-gold" style="padding: 8px 20px; margin-left: 10px; background:linear-gradient(135deg,#4f7dff,#7a5cff); color:#fff;" onclick="quickSaveToCloud()">保存到云端</button>
         </header>
         
         <div class="node-editor-layout">
@@ -254,7 +259,8 @@
                     <div id="detail-tags" class="tags"></div>
                     <p id="detail-intro" class="intro"></p>
                     <div class="detail-action-row">
-                        <button class="start-btn" id="btn-start" style="background: rgba(255, 255, 255, 0.9); color: #000;">继续观看</button>
+                        <button class="start-btn" id="btn-start" style="background: rgba(255, 255, 255, 0.9); color: #000;">开始阅读</button>
+                        <button class="glass-btn" id="btn-restart" style="display: none;">从头阅读</button>
                         <button class="glass-btn" id="btn-chapters" style="display: inline-block;">目录</button>
                     </div>
                 </div>
@@ -398,8 +404,10 @@
     <div id="chapter-overlay" aria-hidden="true">
         <div class="ch-bg" id="ch-bg"></div>
         <div class="ch-shade"></div>
+        <div class="ch-aurora"></div>
         <div class="ch-fog"></div>
         <canvas id="ch-rain"></canvas>
+        <div class="ch-dust" id="ch-dust"></div>
         <div class="ch-lines" id="ch-lines"></div>
         <div class="ch-enter" id="ch-enter">轻触进入</div>
         <button class="ch-sound" id="ch-sound" type="button" aria-label="开屏音乐开关">
