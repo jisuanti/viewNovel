@@ -1944,7 +1944,7 @@ function startStoryFromDetail(story) {
     // 无存档：直接从第一章开始
     if (!rp || !rp.chapterId || !rp.nodeId) {
         window._pendingResume = null;
-        const first = chapters.find(c => !isChapterLocked(story, c.id)) || chapters[0];
+        const first = chapters[0];
         location.hash = `#play/${story.id}/${first.id}`;
         return;
     }
@@ -1999,535 +1999,42 @@ function restartStoryFromDetail(story) {
     window._pendingResume = null;
     currentVars = [];
     clearPlayState(story.id);
-    const first = chapters.find(c => !isChapterLocked(story, c.id)) || chapters[0];
+    const first = chapters[0];
     location.hash = `#play/${story.id}/${first.id}`;
 }
 
-// ================= 章节选择：雨夜开屏 + 液态玻璃目录 =================
-const INTRO_DEFAULT = {
-    lines: ['所有的词语，都是雨的旋律', '在波纹之中回荡着的，是人的梦', '透过未知的梦境，我们终将理解……'],
-    interval: 3,
-    cover: 'assets/intro-cover.jpg',
-    music: '',
-    mode: 'always',
-    schedules: []
-};
-
-function introTimeToMin(t) {
-    if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return null;
-    const [h, m] = t.split(':').map(Number);
-    if (h > 23 || m > 59) return null;
-    return h * 60 + m;
-}
-
-function normalizeIntroConfig(raw) {
-    const cfg = Object.assign({}, INTRO_DEFAULT, raw || {});
-    const arr = Array.isArray(cfg.lines) ? cfg.lines : String(cfg.lines || '').split('\n');
-    cfg.lines = arr.map(s => String(s).trim()).filter(Boolean).slice(0, 20);
-    if (cfg.lines.length === 0) cfg.lines = INTRO_DEFAULT.lines.slice();
-    cfg.interval = Math.min(30, Math.max(1, Number(cfg.interval) || 3));
-    cfg.cover = String(cfg.cover || '').trim() || INTRO_DEFAULT.cover;
-    cfg.music = String(cfg.music || '').trim();
-    cfg.mode = cfg.mode === 'schedule' ? 'schedule' : 'always';
-    cfg.schedules = (Array.isArray(cfg.schedules) ? cfg.schedules : []).filter(s =>
-        s && introTimeToMin(s.start) !== null && introTimeToMin(s.end) !== null && s.cover
-    );
-    return cfg;
-}
-
-function readIntroConfigCache() {
-    try {
-        const raw = safeGetLocal(INTRO_CACHE_KEY);
-        if (!raw) return null;
-        return normalizeIntroConfig(JSON.parse(raw));
-    } catch(e) { return null; }
-}
-
-async function fetchIntroConfig() {
-    try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 2500);
-        const res = await fetch(
-            `${INTRO_SB_URL}/rest/v1/submissions?status=eq.intro_config&select=content&limit=1`,
-            {
-                headers: { 'apikey': INTRO_SB_KEY, 'Authorization': `Bearer ${INTRO_SB_KEY}` },
-                cache: 'no-store',
-                signal: ctrl.signal
-            }
-        );
-        clearTimeout(timer);
-        if (res.ok) {
-            const rows = await res.json();
-            if (Array.isArray(rows) && rows[0] && rows[0].content) {
-                const raw = typeof rows[0].content === 'string' ? JSON.parse(rows[0].content) : rows[0].content;
-                const cfg = normalizeIntroConfig(raw);
-                safeSetLocal(INTRO_CACHE_KEY, JSON.stringify(cfg));
-                return cfg;
-            }
-        }
-    } catch(e) { /* 读取失败时使用本机缓存或默认配置 */ }
-    return readIntroConfigCache() || normalizeIntroConfig({});
-}
-
-function pickIntroCover(cfg) {
-    if (cfg.mode === 'schedule' && cfg.schedules.length) {
-        const now = new Date();
-        const cur = now.getHours() * 60 + now.getMinutes();
-        for (const s of cfg.schedules) {
-            const st = introTimeToMin(s.start);
-            const en = introTimeToMin(s.end);
-            if (st === null || en === null) continue;
-            if (st < en) { if (cur >= st && cur < en) return s.cover; }
-            else { if (cur >= st || cur < en) return s.cover; }
-        }
-    }
-    return cfg.cover;
-}
-
-// 封面来自 280 班网站目录，需按同级路径解析
-function resolveIntroCover(cover) {
-    if (!cover) return '';
-    if (/^(https?:|data:|blob:)/.test(cover)) return cover;
-    const c = cover.replace(/^\.?\//, '');
-    if (c.startsWith('assets/') && /\/viewNovel\//.test(location.pathname)) return '../280website/' + c;
-    return c;
-}
-
-function createChapterRain(canvas) {
-    if (!canvas) return { setIntensity() {}, destroy() {} };
-    const ctx = canvas.getContext ? canvas.getContext('2d') : null;
-    if (!ctx) return { setIntensity() {}, destroy() {} };
-    const LAYERS = [
-        { len: [8, 20],  speed: [6, 10],  alpha: [0.06, 0.13], width: 0.6 },
-        { len: [18, 44], speed: [12, 19], alpha: [0.10, 0.20], width: 0.9 },
-        { len: [35, 85], speed: [20, 32], alpha: [0.15, 0.30], width: 1.2 }
-    ];
-    let w = 0, h = 0, drops = [], intensity = 0.6, raf = null;
-    function makeDrop(initial) {
-        const r = Math.random();
-        const layer = r < 0.45 ? 0 : (r < 0.8 ? 1 : 2);
-        const L = LAYERS[layer];
-        return {
-            x: Math.random() * w * 1.25 - w * 0.12,
-            y: initial ? Math.random() * h : -Math.random() * h * 0.5,
-            len: L.len[0] + Math.random() * (L.len[1] - L.len[0]),
-            speed: L.speed[0] + Math.random() * (L.speed[1] - L.speed[0]),
-            alpha: L.alpha[0] + Math.random() * (L.alpha[1] - L.alpha[0]),
-            width: L.width * (0.8 + Math.random() * 0.5)
-        };
-    }
-    function resize() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        w = canvas.clientWidth || window.innerWidth;
-        h = canvas.clientHeight || window.innerHeight;
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const target = Math.max(300, Math.min(650, Math.round(w * h / 1300)));
-        while (drops.length < target) drops.push(makeDrop(true));
-        if (drops.length > target) drops.length = target;
-    }
-    function loop() {
-        ctx.clearRect(0, 0, w, h);
-        ctx.lineCap = 'round';
-        const count = Math.floor(drops.length * intensity);
-        for (let i = 0; i < count; i++) {
-            const d = drops[i];
-            d.y += d.speed;
-            d.x += d.speed * 0.24;
-            if (d.y > h + 70 || d.x > w + 70) { drops[i] = makeDrop(false); continue; }
-            const dx = d.len * 0.24;
-            ctx.beginPath();
-            ctx.strokeStyle = `rgba(214,230,248,${d.alpha})`;
-            ctx.lineWidth = d.width;
-            ctx.moveTo(d.x, d.y);
-            ctx.lineTo(d.x - dx, d.y - d.len);
-            ctx.stroke();
-        }
-        raf = requestAnimationFrame(loop);
-    }
-    resize();
-    window.addEventListener('resize', resize);
-    loop();
-    return {
-        setIntensity(v) { intensity = Math.max(0, Math.min(1, v)); },
-        destroy() {
-            cancelAnimationFrame(raf);
-            window.removeEventListener('resize', resize);
-        }
-    };
-}
-
-// 生成漂浮光尘粒子（幂等，仅魔王战开屏调用）
-function _populateChDust() {
-    const wrap = document.getElementById('ch-dust');
-    if (!wrap || wrap.children.length) return;
-    const N = 22;
-    for (let i = 0; i < N; i++) {
-        const s = document.createElement('span');
-        s.style.left = (Math.random() * 100) + '%';
-        const size = 1.5 + Math.random() * 2.5;
-        s.style.width = size + 'px';
-        s.style.height = size + 'px';
-        s.style.animationDuration = (9 + Math.random() * 13) + 's';
-        s.style.animationDelay = (-Math.random() * 20) + 's';
-        s.style.opacity = (0.3 + Math.random() * 0.5);
-        wrap.appendChild(s);
-    }
-}
-
-let chapterOverlayState = null;
-
-// ---- 章节解锁（魔王曲逻辑）：勾选的章节平时锁定为 ???，读到触发节点后永久解锁 ----
-const VN_UNLOCK_KEY = 'vn_unlocked';
-function getUnlockedChapters(storyId) {
-    try {
-        const all = JSON.parse(safeGetLocal(VN_UNLOCK_KEY) || '{}');
-        return Array.isArray(all[storyId]) ? all[storyId] : [];
-    } catch(e) { return []; }
-}
-// 收集作品内所有「章节选择」节点声明的待解锁章节 id（兼容旧字段 chHidden）
-function collectBossChapterIds(story) {
-    const set = new Set();
-    (story.chapters || []).forEach(c => (c.nodes || []).forEach(n => {
-        if (n && n.type === 'chapter_select') {
-            const list = Array.isArray(n.chUnlock) ? n.chUnlock : (Array.isArray(n.chHidden) ? n.chHidden : []);
-            list.forEach(id => { if (id) set.add(id); });
-        }
-    }));
-    return set;
-}
-function isChapterLocked(story, chapterId) {
-    if (!story || !chapterId) return false;
-    return collectBossChapterIds(story).has(chapterId) && !getUnlockedChapters(story.id).includes(chapterId);
-}
-function unlockChapters(storyId, chapterIds) {
-    const cur = getUnlockedChapters(storyId);
-    const fresh = [];
-    (chapterIds || []).forEach(id => { if (id && !cur.includes(id)) { cur.push(id); fresh.push(id); } });
-    let all = {};
-    try { all = JSON.parse(safeGetLocal(VN_UNLOCK_KEY) || '{}'); } catch(e) {}
-    all[storyId] = cur;
-    safeSetLocal(VN_UNLOCK_KEY, JSON.stringify(all));
-    return fresh;
-}
-
-function _chapterJumpToCover() {
-    const st = chapterOverlayState;
-    if (!st || st.phase !== 'lines') return;
-    const overlay = document.getElementById('chapter-overlay');
-    st.phase = 'cover';
-    st.timers.forEach(clearTimeout);
-    st.timers = [];
-    st.lineEls.forEach(el => { el.classList.remove('show'); el.classList.add('out'); });
-    overlay.classList.add('revealed', 'ready');
-    st.canEnter = true;
-    if (st.rain) st.rain.setIntensity(0.6);
-    const bg = document.getElementById('ch-bg');
-    if (bg) bg.style.filter = '';
-    const enterEl = document.getElementById('ch-enter');
-    if (enterEl) enterEl.classList.add('show');
-    setTimeout(() => {
-        st.lineEls.forEach(el => el.remove());
-        st.lineEls = [];
-    }, 900);
-}
-
-function renderChapterSelectPanel(story, scope, bossMode) {
-    const listEl = document.getElementById('ch-select-list');
-    if (!listEl) return;
-    const titleEl = document.getElementById('ch-story-title');
-    if (titleEl) titleEl.innerText = story.title || '章节选择';
-
-    let chapters = story.chapters || [];
-    if (scope !== 'all') chapters = chapters.filter(c => c.visible !== false);
-    // 普通目录：未解锁的「魔王章节」直接隐藏，不显示「？？？」锁定卡
-    if (!bossMode) chapters = chapters.filter(c => !isChapterLocked(story, c.id));
-
+// ================= 目录（普通章节列表） =================
+function openChapterList(story) {
+    if (!story) return;
+    const chapters = (story.chapters || []).filter(c => c.visible !== false);
     const pts = getResumePoints();
     const rp = pts[story.id];
     let readHistory = [];
     try { readHistory = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e) {}
-    const freshUnlock = (chapterOverlayState && Array.isArray(chapterOverlayState.freshUnlock)) ? chapterOverlayState.freshUnlock : [];
 
-    if (!chapters.length) {
-        listEl.innerHTML = '<div class="ch-select-empty">暂无可选章节</div>';
-        return;
-    }
-
-    listEl.innerHTML = chapters.map((c, i) => {
-        const locked = bossMode && isChapterLocked(story, c.id);
-        if (locked) {
-            return `<div class="ch-select-item locked" aria-disabled="true">
-                <span class="ch-select-index">??</span>
-                <span class="ch-select-title">？？？</span>
-                <span class="ch-select-badge lock">未解锁</span>
-            </div>`;
-        }
-        let badge = '';
-        if (freshUnlock.includes(c.id)) badge = '<span class="ch-select-badge new">NEW 已解锁</span>';
-        else if (rp && rp.chapterId === c.id) badge = '<span class="ch-select-badge current">上次看到</span>';
-        else if (readHistory.includes(c.id)) badge = '<span class="ch-select-badge read">已读</span>';
-        return `<button class="ch-select-item" type="button" onclick="selectChapterFromPanel('${story.id}', '${c.id}')">
-            <span class="ch-select-index">${String(i + 1).padStart(2, '0')}</span>
-            <span class="ch-select-title">${escapeHtml(c.title || '未命名章节')}</span>
-            ${badge}
-        </button>`;
-    }).join('');
-}
-
-function _chapterOpenPanel() {
-    const st = chapterOverlayState;
-    if (!st) return;
-    if (st.phase === 'lines') return _chapterJumpToCover();
-    if (!st.canEnter || st.phase === 'panel') return;
-    st.phase = 'panel';
-    const overlay = document.getElementById('chapter-overlay');
-    overlay.classList.add('panel-on');
-    const enterEl = document.getElementById('ch-enter');
-    if (enterEl) enterEl.classList.remove('show');
-    st.lineEls.forEach(el => { el.classList.remove('show'); el.classList.add('out'); });
-    const story = getStories().find(s => s.id === st.storyId);
-    if (story) renderChapterSelectPanel(story, st.scope, st.fromPlayer);
-}
-
-function _chapterHandleTap() {
-    const st = chapterOverlayState;
-    if (!st) return;
-    if (st.phase === 'lines') _chapterJumpToCover();
-    else if (st.phase === 'cover') _chapterOpenPanel();
-}
-
-function closeChapterOverlay(silent) {
-    const overlay = document.getElementById('chapter-overlay');
-    const st = chapterOverlayState;
-    if (st) {
-        st.timers.forEach(clearTimeout);
-        st.timers = [];
-        if (st.rain) { try { st.rain.destroy(); } catch(e) {} }
-        if (st.audio) { try { st.audio.pause(); } catch(e) {} }
-        if (st.unlock) {
-            window.removeEventListener('pointerdown', st.unlock);
-            window.removeEventListener('keydown', st.unlock);
-        }
-    }
-    chapterOverlayState = null;
-    if (overlay) {
-        overlay.classList.remove('active', 'revealed', 'ready', 'panel-on', 'rain-on');
-        overlay.setAttribute('aria-hidden', 'true');
-        const lines = document.getElementById('ch-lines');
-        if (lines) lines.innerHTML = '';
-        const enterEl = document.getElementById('ch-enter');
-        if (enterEl) enterEl.classList.remove('show');
-        const listEl = document.getElementById('ch-select-list');
-        if (listEl) listEl.innerHTML = '';
-    }
-    document.body.style.overflow = '';
-    if (!silent) {
-        const hash = window.location.hash || '';
-        if (hash.startsWith('#play')) {
-            const sid = hash.split('/')[1] || '';
-            window._pendingResume = null;
-            location.hash = sid ? `#detail/${sid}` : '#workspace';
-        }
-    }
-}
-
-function closeChapterSelect() {
-    closeChapterOverlay(false);
-}
-
-function selectChapterFromPanel(storyId, chapterId) {
-    closeChapterOverlay(true);
-    window._pendingResume = null;
-    window._isPreview = false;
-    currentVars = [];
-    clearPlayState(storyId);
-    clearResumePoint(storyId);
-    const target = `#play/${storyId}/${chapterId}`;
-    if (window.location.hash === target) startPlayer(storyId, chapterId);
-    else window.location.hash = target;
-}
-
-async function openChapterSplash(story, opts) {
-    opts = opts || {};
-    if (!story) return;
-    const overlay = document.getElementById('chapter-overlay');
-    if (!overlay) return;
-
-    closeChapterOverlay(true);
-
-    const bg = document.getElementById('ch-bg');
-    const linesWrap = document.getElementById('ch-lines');
-    const enterEl = document.getElementById('ch-enter');
-    const soundBtn = document.getElementById('ch-sound');
-    const listEl = document.getElementById('ch-select-list');
-    if (listEl) listEl.innerHTML = '';
-    const titleEl = document.getElementById('ch-story-title');
-    if (titleEl) titleEl.innerText = story.title || '章节选择';
-
-    overlay.classList.add('active');
-    overlay.setAttribute('aria-hidden', 'false');
-    document.body.style.overflow = 'hidden';
-
-    const st = {
-        storyId: story.id,
-        scope: opts.scope === 'all' ? 'all' : 'visible',
-        fromPlayer: !!opts.fromPlayer,
-        timers: [],
-        rain: null,
-        audio: null,
-        unlock: null,
-        phase: 'lines',
-        canEnter: false,
-        lineEls: [],
-        freshUnlock: []
-    };
-    chapterOverlayState = st;
-
-    // 普通目录（详情页「目录」按钮，非节点触发）：直接显示列表，跳过雨夜开屏与锁定卡
-    if (!st.fromPlayer) {
-        const bgEl = document.getElementById('ch-bg');
-        if (bgEl) { bgEl.style.backgroundImage = 'none'; bgEl.style.filter = ''; }
-        overlay.classList.add('panel-on');
-        st.phase = 'panel';
-        st.canEnter = true;
-        renderChapterSelectPanel(story, st.scope, false);
-        return;
-    }
-
-    // 节点触发时永久解锁指定的「魔王章节」，并在目录里以 NEW 角标标出
-    if (opts.fromPlayer && Array.isArray(opts.unlock) && opts.unlock.length) {
-        st.freshUnlock = unlockChapters(story.id, opts.unlock.slice());
-    }
-
-    let cfg;
-    try { cfg = await fetchIntroConfig(); } catch(e) { cfg = normalizeIntroConfig({}); }
-    if (chapterOverlayState !== st) return;
-
-    // 节点级自定义开屏：覆盖全局文案 / 音乐 / 间隔
-    if (Array.isArray(opts.customLines) && opts.customLines.length) {
-        cfg = Object.assign({}, cfg, { lines: opts.customLines });
-    }
-    if (typeof opts.customMusic === 'string' && opts.customMusic.trim()) {
-        cfg = Object.assign({}, cfg, { music: opts.customMusic.trim() });
-    }
-    if (Number.isFinite(opts.customInterval)) {
-        cfg = Object.assign({}, cfg, { interval: Math.max(1, Math.min(30, opts.customInterval)) });
-    }
-
-    const cover = resolveIntroCover(pickIntroCover(cfg));
-    if (cover) {
-        bg.style.backgroundImage = `url("${cover.replace(/"/g, '%22')}")`;
-        const preload = new Image();
-        preload.src = cover;
+    let html = '<div style="max-height:60vh; overflow-y:auto; padding-right:5px; margin-top:-5px;">';
+    if (chapters.length === 0) {
+        html += '<div style="color:#888; text-align:center; padding:30px;">暂无章节</div>';
     } else {
-        bg.style.backgroundImage = 'none';
+        chapters.forEach((c, i) => {
+            const isCurrent = rp && rp.chapterId === c.id;
+            const isRead = readHistory.includes(c.id);
+            let badge = '';
+            if (isCurrent) badge = ' <span style="color:#c0a062; font-size:0.75rem;">[上次看到]</span>';
+            else if (isRead) badge = ' <span style="color:#52c41a; font-size:0.75rem;">[已读]</span>';
+            html += `
+                <div style="display:flex; align-items:center; padding:14px 10px; border-bottom:1px solid #333; cursor:pointer; transition:0.2s;" onmouseover="this.style.background='rgba(192,160,98,0.15)'" onmouseout="this.style.background=''" onclick="jumpToChapter('${story.id}', '${c.id}')">
+                    <span style="color:#888; margin-right:15px; min-width:30px; font-family: monospace;">${String(i+1).padStart(2, '0')}.</span>
+                    <span style="flex:1; color:#fff; word-break:break-word;">${escapeHtml(c.title || '未命名章节')}${badge}</span>
+                </div>
+            `;
+        });
     }
-    bg.style.filter = 'blur(34px) brightness(.32) saturate(.8)';
-
-    const musicUrl = (cfg.music || '').trim();
-    if (musicUrl) {
-        const audio = new Audio(musicUrl);
-        audio.loop = true;
-        audio.volume = 0.55;
-        audio.preload = 'auto';
-        st.audio = audio;
-        const tryPlay = () => { const p = audio.play(); if (p && p.catch) p.catch(() => {}); };
-        tryPlay();
-        st.unlock = () => {
-            tryPlay();
-            window.removeEventListener('pointerdown', st.unlock);
-            window.removeEventListener('keydown', st.unlock);
-        };
-        window.addEventListener('pointerdown', st.unlock);
-        window.addEventListener('keydown', st.unlock);
-        if (soundBtn) {
-            soundBtn.style.display = 'flex';
-            soundBtn.classList.remove('muted');
-            soundBtn.onclick = (e) => {
-                e.stopPropagation();
-                audio.muted = !audio.muted;
-                soundBtn.classList.toggle('muted', audio.muted);
-            };
-        }
-    } else if (soundBtn) {
-        soundBtn.style.display = 'none';
-    }
-
-    const interval = cfg.interval * 1000;
-    const total = cfg.lines.length * interval;
-    st.rain = createChapterRain(document.getElementById('ch-rain'));
-    st.rain.setIntensity(0.8);
-    _populateChDust();
-    requestAnimationFrame(() => overlay.classList.add('rain-on'));
-
-    linesWrap.innerHTML = '';
-    st.lineEls = cfg.lines.map(text => {
-        const el = document.createElement('div');
-        el.className = 'ch-line';
-        el.textContent = text;
-        linesWrap.appendChild(el);
-        return el;
-    });
-
-    st.lineEls.forEach((el, i) => {
-        const progress = (i + 1) / st.lineEls.length;
-        st.timers.push(setTimeout(() => {
-            if (chapterOverlayState !== st) return;
-            st.lineEls.forEach(other => other.classList.remove('show'));
-            el.classList.add('show');
-            el.classList.remove('out');
-            if (st.rain) st.rain.setIntensity(0.7 + 0.3 * progress);
-            bg.style.filter = `blur(${30 - 18 * progress}px) brightness(${0.34 + 0.12 * progress}) saturate(.85)`;
-        }, i * interval));
-
-        const hideAt = (i + 1) * interval - Math.min(800, interval * 0.28);
-        st.timers.push(setTimeout(() => {
-            if (chapterOverlayState !== st) return;
-            el.classList.remove('show');
-            el.classList.add('out');
-        }, hideAt));
-    });
-
-    st.timers.push(setTimeout(() => {
-        if (chapterOverlayState !== st) return;
-        st.phase = 'cover';
-        overlay.classList.add('revealed');
-        if (st.rain) st.rain.setIntensity(0.6);
-        bg.style.filter = '';
-    }, total));
-
-    st.timers.push(setTimeout(() => {
-        if (chapterOverlayState !== st) return;
-        st.canEnter = true;
-        overlay.classList.add('ready');
-        if (enterEl) enterEl.classList.add('show');
-    }, total + 1500));
+    html += '</div>';
+    openModal("目录", html, () => {});
+    const btn = document.getElementById('modal-confirm-btn');
+    if (btn) btn.innerText = '关闭';
 }
-
-function openChapterList(story) {
-    openChapterSplash(story, { scope: 'visible' });
-}
-
-// 开屏的点击 / 键盘交互只绑定一次
-(function bindChapterOverlay() {
-    const overlay = document.getElementById('chapter-overlay');
-    if (!overlay) return;
-    overlay.addEventListener('click', (e) => {
-        if (e.target.closest('.ch-select-panel, .ch-select-close, .ch-sound')) return;
-        _chapterHandleTap();
-    });
-    window.addEventListener('keydown', (e) => {
-        if (!chapterOverlayState) return;
-        if (e.key === 'Escape') { closeChapterOverlay(false); return; }
-        if (chapterOverlayState.phase === 'panel') return;
-        if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            _chapterHandleTap();
-        }
-    });
-})();
 
 function jumpToChapter(storyId, chapterId) {
     closeModal();
@@ -2640,11 +2147,7 @@ function renderNodeEditor() {
             content += `</div>`;
         }
         else if (node.type === 'end') content = `结局: ${node.text ? escapeHtml(node.text.substring(0, 10)) + '...' : '未命名'}`;
-        else if (node.type === 'chapter_select') {
-            const ul = Array.isArray(node.chUnlock) ? node.chUnlock : (Array.isArray(node.chHidden) ? node.chHidden : []);
-            const uc = ul.filter(Boolean).length;
-            content = `章节选择: ${node.scope === 'all' ? '全部' : '作者选定'}${uc ? ` · 解锁${uc}` : ''}${node.chIntroLines ? ' · 定制开屏' : ''}`;
-        }
+        else if (node.type === 'chapter_select') content = '已停用的旧节点（可直接删除）';
         else if (node.type === 'start') content = `开始${node.entryKey ? ` [${escapeHtml(node.entryKey)}]` : ''}`;
         else content = '开始';
 
@@ -3041,46 +2544,11 @@ function editNode(id) {
         `;
     }
     else if (node.type === 'chapter_select') {
-        const unlockList = Array.isArray(node.chUnlock) ? node.chUnlock : (Array.isArray(node.chHidden) ? node.chHidden : []);
-        const unlockSet = new Set(unlockList);
-        const chChecks = (story.chapters || []).map(c => `
-            <label style="display:flex; align-items:center; gap:8px; padding:6px 0; cursor:pointer; color:#ddd; font-size:0.9rem;">
-                <input type="checkbox" class="ch-hide-cb" value="${c.id}" ${unlockSet.has(c.id) ? 'checked' : ''}>
-                ${escapeHtml(c.title || '未命名章节')}
-            </label>
-        `).join('');
         html = `
-            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
-                结局式触发：播放到该节点时暂停剧情，播放下方自定义开屏（文案/音乐/间隔可改），然后回到章节目录。
-                勾选的章节 = 待解锁的「魔王章节」：在目录里平时显示为 <b>？？？ 未解锁</b>，读到本节点后永久解锁并以 NEW 标出。
-                目录<b>只新增不替换</b>；可放在章节末尾当结局用，不同节点解锁不同章节，营造「另一条路」。
+            <p style="color:#c0a062; font-size:0.9rem; line-height:1.7;">
+                「章节选择」功能已停用。该节点在播放时会按「本章结束」处理，不再弹出开屏或锁定章节。<br>
+                你可以直接删除它：选中后点删除即可。
             </p>
-            <div class="form-group">
-                <label>目录显示范围</label>
-                <select id="e-node-chscope" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;">
-                    <option value="visible" ${node.scope !== 'all' ? 'selected' : ''}>仅作者选定的章节</option>
-                    <option value="all" ${node.scope === 'all' ? 'selected' : ''}>全部章节</option>
-                </select>
-                <p style="font-size:0.75rem; color:#888; margin-top:5px;">「作者选定」指章节管理里标记为「目录可见」的章节。</p>
-            </div>
-            <div class="form-group">
-                <label>触发后解锁的章节（魔王章节，勾选 = 由本节点解锁）</label>
-                <div id="ch-hide-list" style="max-height:180px; overflow-y:auto; border:1px solid #444; border-radius:8px; padding:6px 12px; background:#111;">
-                    ${(story.chapters || []).length ? chChecks : '<p style="color:#888; padding:10px;">暂无章节</p>'}
-                </div>
-            </div>
-            <div class="form-group">
-                <label>自定义开屏文案（每行一句，留空用全局）</label>
-                <textarea id="e-node-chintro-lines" style="width:100%; min-height:90px; padding:8px; border-radius:5px; border:1px solid #ccc; background:#fff; color:#000;" placeholder="所有的词语，都是雨的旋律">${escapeHtml(node.chIntroLines || '')}</textarea>
-            </div>
-            <div class="form-group">
-                <label>自定义开屏音乐（URL，留空用全局）</label>
-                <input type="text" id="e-node-chintro-music" value="${escapeHtml(node.chIntroMusic || '')}" placeholder="https://... .mp3" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;">
-            </div>
-            <div class="form-group">
-                <label>文案间隔（秒，留空用全局）</label>
-                <input type="number" id="e-node-chintro-interval" min="1" max="30" value="${node.chIntroInterval != null ? escapeHtml(String(node.chIntroInterval)) : ''}" placeholder="3" style="width:120px; padding:8px; border-radius:5px; border:1px solid #ccc;">
-            </div>
         `;
     }
     else if (node.type === 'branch') {
@@ -3200,17 +2668,6 @@ function editNode(id) {
                 n.bgm = urlInput.value.trim();
                 showToast("BGM 链接已保存");
             }
-        }
-        else if (n.type === 'chapter_select') {
-            n.scope = document.getElementById('e-node-chscope').value === 'all' ? 'all' : 'visible';
-            n.chUnlock = Array.from(document.querySelectorAll('#ch-hide-list .ch-hide-cb:checked')).map(cb => cb.value).filter(Boolean);
-            delete n.chHidden;
-            n.chIntroLines = document.getElementById('e-node-chintro-lines').value;
-            n.chIntroMusic = document.getElementById('e-node-chintro-music').value.trim();
-            const iv = document.getElementById('e-node-chintro-interval').value;
-            const ivNum = Number(iv);
-            if (iv !== '' && Number.isFinite(ivNum)) n.chIntroInterval = Math.max(1, Math.min(30, ivNum));
-            else delete n.chIntroInterval;
         }
         else if (n.type === 'sfx') {
             const clearFlag = document.getElementById('clear-sfx-flag').value === '1';
@@ -3806,30 +3263,8 @@ function processNode() {
     if (n.type === 'end') { showChapterEnd(n.text || ""); return; }
     if (n.type === 'start') { nextNode(); return; }
 
-    if (n.type === 'chapter_select') {
-        // 到达「章节选择」节点：结局式触发，播放开屏并解锁指定的「魔王章节」，然后回到章节目录
-        document.getElementById('textbox-container').style.display = 'none';
-        document.getElementById('choices-container').innerHTML = '';
-        document.getElementById('choices-container').style.display = 'none';
-        clearTimeout(autoT); clearTimeout(skipT);
-        stopBgmForce(); stopSfx();
-        const story = getStories().find(s => s.id === playStoryId);
-        if (story) {
-            const customLines = String(n.chIntroLines || '').split('\n').map(s => s.trim()).filter(Boolean);
-            const unlockList = Array.isArray(n.chUnlock) ? n.chUnlock : (Array.isArray(n.chHidden) ? n.chHidden : []);
-            openChapterSplash(story, {
-                scope: n.scope === 'all' ? 'all' : 'visible',
-                fromPlayer: true,
-                unlock: unlockList.filter(Boolean),
-                customLines,
-                customMusic: n.chIntroMusic || '',
-                customInterval: Number.isFinite(Number(n.chIntroInterval)) ? Number(n.chIntroInterval) : null,
-                triggerChapterId: playChap ? playChap.id : '',
-                triggerNodeId: n.id
-            });
-        }
-        return;
-    }
+    // 旧版「章节选择」节点已停用：直接按本章结束处理（与其原本的结局式定位一致）
+    if (n.type === 'chapter_select') { showChapterEnd(''); return; }
 
     if ((n.type === 'dialogue' || n.type === 'narration') && n.setVars) {
         const varsToAdd = splitConditions(n.setVars);
@@ -3990,7 +3425,6 @@ function nextLine() {
 
 document.getElementById('textbox-container').onclick = nextLine;
 document.addEventListener('keydown', (e) => {
-    if (chapterOverlayState) return; // 章节选择开屏期间不推进剧情
     if (document.getElementById('view-player').classList.contains('active') && (e.code === 'Space' || e.code === 'Enter')) nextLine();
 });
 
@@ -4239,10 +3673,7 @@ function nextUnlockedChapterIndex(story, fromChapterId) {
     const chs = story.chapters || [];
     const ci = chs.findIndex(x => x.id === fromChapterId);
     if (ci < 0) return -1;
-    for (let i = ci + 1; i < chs.length; i++) {
-        if (!isChapterLocked(story, chs[i].id)) return i;
-    }
-    return -1;
+    return ci + 1 < chs.length ? ci + 1 : -1;
 }
 
 function goNextChapter() {

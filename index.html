@@ -151,7 +151,6 @@
                 <div class="tool-item" onclick="addNode('illustration')">插图</div>
                 <div class="tool-item" onclick="addNode('effect')">特效</div>
                 <div class="tool-item" onclick="addNode('branch')">分支</div>
-                <div class="tool-item" onclick="addNode('chapter_select')">章节选择</div>
                 <div class="tool-item" onclick="addNode('end')">结局</div>
             </div>
             
@@ -396,36 +395,6 @@
             <div class="update-actions">
                 <button class="glass-btn" id="app-update-later" onclick="dismissAppUpdate()">稍后再说</button>
                 <button class="btn-gold" id="app-update-go" onclick="startAppUpdate()">立即更新</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 章节选择：雨夜开屏 + 液态玻璃章节面板 -->
-    <div id="chapter-overlay" aria-hidden="true">
-        <div class="ch-bg" id="ch-bg"></div>
-        <div class="ch-shade"></div>
-        <div class="ch-aurora"></div>
-        <div class="ch-fog"></div>
-        <canvas id="ch-rain"></canvas>
-        <div class="ch-dust" id="ch-dust"></div>
-        <div class="ch-lines" id="ch-lines"></div>
-        <div class="ch-enter" id="ch-enter">轻触进入</div>
-        <button class="ch-sound" id="ch-sound" type="button" aria-label="开屏音乐开关">
-            <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18 6a8 8 0 010 12"/></svg>
-            <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M16 9l5 6"/><path d="M21 9l-5 6"/></svg>
-        </button>
-        <div class="ch-select-wrap" id="ch-select-wrap">
-            <div class="ch-select-panel">
-                <div class="ch-select-head">
-                    <div>
-                        <p class="ch-select-kicker">OUR NOVEL</p>
-                        <h2 id="ch-story-title">章节选择</h2>
-                    </div>
-                    <button class="ch-select-close" type="button" aria-label="关闭" onclick="closeChapterSelect()">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>
-                    </button>
-                </div>
-                <div class="ch-select-list" id="ch-select-list"></div>
             </div>
         </div>
     </div>
