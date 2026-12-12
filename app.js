@@ -33,6 +33,7 @@ let toastTimer;
 let confirmCallback = null;
 let confirmCancelCallback = null;
 
+let _jumpChain = null; // 连续跳转的访问记录，防止死循环
 let currNodeId = null, isTyping = false, typeTimer = null, chIdx = 0, txt = "", hist = [], isAuto = false, isSkip = false, autoT = null, skipT = null, playStoryId = null, playChap = null, _lastSpeaker = '';
 let currentVars = [];
 
@@ -2106,6 +2107,17 @@ async function toggleFollow() {
 }
 
 // ================= 节点编辑器 =================
+// 生成节点的一句话描述（用于跳转目标选择 / 卡片显示）
+function _nodeBrief(chapter, nodeId) {
+    const n = ((chapter || {}).nodes || []).find(x => x.id === nodeId);
+    if (!n) return '（未设置）';
+    const map = { start:'开始', dialogue:'对话', narration:'旁白', figure:'立绘', bgm:'BGM', sfx:'音效', effect:'特效', illustration:'背景', branch:'分支', end:'结局', jump:'跳转' };
+    const label = map[n.type] || n.type;
+    const snip = String(n.text || n.name || '').trim().replace(/\s+/g, ' ').slice(0, 8);
+    const idx = (chapter.nodes || []).indexOf(n) + 1;
+    return snip ? `#${idx} ${label}「${snip}」` : `#${idx} ${label}`;
+}
+
 function renderNodeEditor() {
     const story = getStories().find(s => s.id === currentManageId); if(!story) return;
     const chapter = story.chapters.find(c => c.id === currentChapterId); if (!chapter) return;
@@ -2142,11 +2154,13 @@ function renderNodeEditor() {
         }
         else if (node.type === 'illustration') content = `背景: ${node.hide ? '清空' : (node.img ? '已设置' : '未设置')}`;
         else if (node.type === 'branch') {
-            content = `<div style="color:#c0a062; font-weight:bold;">分支 (${node.options.length}项)：</div><div style="font-size:0.8rem; margin-top:5px;">`;
+            const majorTag = node.major ? '<span style="color:#ff9f43; font-weight:bold;">重大分支</span> · ' : '';
+            content = `<div style="color:#c0a062; font-weight:bold;">${majorTag}分支 (${node.options.length}项)：</div><div style="font-size:0.8rem; margin-top:5px;">`;
             node.options.forEach((opt, i) => { content += `${String.fromCharCode(65+i)}: ${escapeHtml(opt.text)} ${opt.reqVars ? '' : ''}${opt.nextEntry ? ` [${escapeHtml(opt.nextEntry)}]` : ''}<br>`; });
             content += `</div>`;
         }
         else if (node.type === 'end') content = `结局: ${node.text ? escapeHtml(node.text.substring(0, 10)) + '...' : '未命名'}`;
+        else if (node.type === 'jump') content = `跳转 → ${escapeHtml(_nodeBrief(chapter, node.target))}`;
         else if (node.type === 'chapter_select') content = '已停用的旧节点（可直接删除）';
         else if (node.type === 'start') content = `开始${node.entryKey ? ` [${escapeHtml(node.entryKey)}]` : ''}`;
         else content = '开始';
@@ -2155,8 +2169,10 @@ function renderNodeEditor() {
         const outs = chapter.edges.filter(e => e.from === node.id);
         const ins = chapter.edges.filter(e => e.to === node.id);
 
-        if (node.type !== 'start' && ins.length === 0) errs.push('缺少入口连线');
-        if (node.type !== 'end' && node.type !== 'chapter_select' && outs.length === 0) errs.push('缺少出口连线');
+        const jumpIns = chapter.nodes.filter(x => x.type === 'jump' && x.target === node.id).length;
+        if (node.type !== 'start' && (ins.length + jumpIns) === 0) errs.push('缺少入口连线');
+        if (node.type !== 'end' && node.type !== 'chapter_select' && node.type !== 'jump' && outs.length === 0) errs.push('缺少出口连线');
+        if (node.type === 'jump' && !chapter.nodes.some(x => x.id === node.target)) errs.push('未选择跳转目标');
         if (node.type === 'branch' && outs.length < node.options.length) errs.push(`分支有${node.options.length}项，但只连了${outs.length}条线`);
         if (node.type === 'end' && outs.length > 0) errs.push('结局节点不应有出口');
 
@@ -2178,7 +2194,7 @@ function renderNodeEditor() {
                 const topPct = (i + 1) / (outCount + 1) * 100;
                 outPort += `<div class="node-port port-out" style="right:-10px; top:${topPct}%; transform:translateY(-50%);" data-node="${node.id}" data-branch="${i}" data-dir="right"></div>`;
             }
-        } else if (node.type !== 'end' && node.type !== 'chapter_select') {
+        } else if (node.type !== 'end' && node.type !== 'chapter_select' && node.type !== 'jump') {
             outPort = `<div class="node-port port-out" style="right:-10px; top:50%;" data-node="${node.id}" data-dir="right"></div>`;
         }
 
@@ -2358,8 +2374,10 @@ function addNode(type) {
         y: (c?c.scrollTop:0)+(c?c.offsetHeight:600)/2-50, 
         text: '', name: '', bgm: '', img: '', pos: 'center', action: 'show', setVars: '', sfx: '', vol: 1, loop: false 
     };
-    if (type === 'branch') newNode.options = [{ text: '选项A' }, { text: '选项B' }];
-    if (type === 'start') newNode.entryKey = '';
+    if (type === 'major_branch') { newNode.type = 'branch'; newNode.major = true; newNode.majorUnlockAt = ''; }
+    if (newNode.type === 'branch') newNode.options = [{ text: '选项A' }, { text: '选项B' }];
+    if (newNode.type === 'jump') newNode.target = '';
+    if (newNode.type === 'start') newNode.entryKey = '';
     ch.nodes.push(newNode); saveStories(getStories()); renderNodeEditor();
 }
 
@@ -2551,7 +2569,27 @@ function editNode(id) {
             </p>
         `;
     }
+    else if (node.type === 'jump') {
+        const opts = (ch.nodes || []).filter(x => x.id !== node.id).map(x =>
+            `<option value="${x.id}" ${node.target === x.id ? 'selected' : ''}>${escapeHtml(_nodeBrief(ch, x.id))}</option>`
+        ).join('');
+        html = `
+            <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.6;">
+                跳转：播放到这里时<b>直接跳到所选节点</b>继续，不经过结局节点。<br>
+                适合「回忆插入」「跳过一段」「回到主线」等用法。跳转节点不需要连出口线。
+            </p>
+            <div class="form-group">
+                <label>跳转目标节点</label>
+                <select id="e-node-jump-target" style="width:100%; padding:8px; border-radius:5px; border:1px solid #ccc;">
+                    <option value="">-- 请选择 --</option>${opts}
+                </select>
+            </div>
+        `;
+    }
     else if (node.type === 'branch') {
+        const chOpts = (story.chapters || []).map((c, i) =>
+            `<option value="${c.id}" ${node.majorUnlockAt === c.id ? 'selected' : ''}>${i + 1}. ${escapeHtml(c.title || '未命名章节')}</option>`
+        ).join('');
         html = `
             <p style="color:#c0a062; font-size:0.85rem; margin-bottom:15px; line-height:1.5;">
                 提示：可以添加任意数量的选项。「要求条件」需与解锁节点里填写的内容完全一致。<br>
@@ -2559,6 +2597,21 @@ function editNode(id) {
             </p>
             <div id="branch-opt-list" style="margin-bottom:15px;"></div>
             <button class="glass-btn" style="width:100%; border:1px dashed #c0a062; color:#c0a062 !important;" onclick="addBranchOptInput()">+ 添加新选项</button>
+            <div style="border-top:1px dashed #ccc; margin-top:18px; padding-top:14px;">
+                <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; color:#333; font-weight:bold;">
+                    <input type="checkbox" id="e-node-major" ${node.major ? 'checked' : ''} style="margin-top:3px;"
+                        onchange="var s=document.getElementById('e-node-major-ch'); if(s){ s.disabled=!this.checked; }">
+                    <span>重大分支（选定一项后，其他项会被锁上）</span>
+                </label>
+                <p style="font-size:0.78rem; color:#888; margin:6px 0 10px 24px; line-height:1.5;">
+                    玩家选了某一项后，其余选项显示为「未解锁」，无法点击；只有所选分支走到下面指定章节的结尾，其他选项才会重新打开。
+                </p>
+                <label style="margin-left:24px; color:#333;">解锁时机</label>
+                <select id="e-node-major-ch" ${node.major ? '' : 'disabled'} style="width:calc(100% - 24px); margin-left:24px; padding:8px; border-radius:5px; border:1px solid #ccc;">
+                    <option value="" ${!node.majorUnlockAt ? 'selected' : ''}>当前章节结尾（默认）</option>
+                    ${chOpts}
+                </select>
+            </div>
         `;
     }
     else return;
@@ -2612,6 +2665,10 @@ function editNode(id) {
             const ts = document.getElementById('e-node-illus-trans');
             n.trans = ts ? ts.value : 'fade';
         }
+        else if (n.type === 'jump') {
+            const sel = document.getElementById('e-node-jump-target');
+            n.target = sel ? sel.value : '';
+        }
         else if (n.type === 'branch') {
             const rows = document.querySelectorAll('#branch-opt-list .branch-opt-row');
             const newOpts = [];
@@ -2622,7 +2679,16 @@ function editNode(id) {
                 if (t) newOpts.push({ text: t, reqVars: r, nextEntry: next });
             });
             n.options = newOpts.length > 0 ? newOpts : [{ text: '选项A', reqVars: '' }];
-            
+
+            const majorCb = document.getElementById('e-node-major');
+            n.major = !!(majorCb && majorCb.checked);
+            if (n.major) {
+                const majorSel = document.getElementById('e-node-major-ch');
+                n.majorUnlockAt = majorSel ? majorSel.value : '';
+            } else {
+                delete n.majorUnlockAt;
+            }
+
             const st = getStories().find(s => s.id === currentManageId);
             st.chapters.find(c => c.id === currentChapterId).edges = st.chapters.find(c => c.id === currentChapterId).edges.filter(e => {
                 return !(e.from === id && e.branchIndex !== undefined && e.branchIndex >= n.options.length);
@@ -3260,8 +3326,28 @@ function processNode() {
 
     const n = (playChap.nodes || []).find(x => x.id === currNodeId);
     if (!n) { showChapterEnd(""); return; }
+    if (n.type !== 'jump') _jumpChain = null;
     if (n.type === 'end') { showChapterEnd(n.text || ""); return; }
     if (n.type === 'start') { nextNode(); return; }
+
+    // 跳转节点：直接跳到目标节点继续，不经过结局
+    if (n.type === 'jump') {
+        const tgt = String(n.target || '').trim();
+        const bad = (msg) => {
+            document.getElementById('textbox-container').style.display = 'block';
+            document.getElementById('char-name').style.display = 'none';
+            document.getElementById('dialogue-text').innerText = msg;
+            document.getElementById('next-indicator').style.display = 'none';
+            document.getElementById('textbox-container').onclick = exitPlayer;
+        };
+        if (!tgt || !(playChap.nodes || []).some(x => x.id === tgt)) { bad("【跳转失败：作者尚未设置跳转目标】"); return; }
+        if (!_jumpChain) _jumpChain = new Set();
+        if (_jumpChain.has(tgt)) { bad("【跳转死循环：请检查跳转节点设置】"); return; }
+        _jumpChain.add(tgt);
+        currNodeId = tgt;
+        processNode();
+        return;
+    }
 
     // 旧版「章节选择」节点已停用：直接按本章结束处理（与其原本的结局式定位一致）
     if (n.type === 'chapter_select') { showChapterEnd(''); return; }
@@ -3468,6 +3554,32 @@ function updateHist() {
 
 function toggleHistory() { document.getElementById('history-panel').classList.toggle('open'); }
 
+// ---- 重大分支：选定一条后锁住其他项，直到所选分支走到指定章节结尾 ----
+const VN_MAJOR_KEY = 'vn_major_choices';
+function loadMajorChoices(storyId) {
+    try {
+        const all = JSON.parse(safeGetLocal(VN_MAJOR_KEY) || '{}');
+        return (all && typeof all === 'object') ? (all[storyId] || {}) : {};
+    } catch(e) { return {}; }
+}
+function saveMajorChoices(storyId, data) {
+    let all = {};
+    try { all = JSON.parse(safeGetLocal(VN_MAJOR_KEY) || '{}') || {}; } catch(e) { all = {}; }
+    all[storyId] = data || {};
+    safeSetLocal(VN_MAJOR_KEY, JSON.stringify(all));
+}
+function completeMajorChoices(storyId, chapterId) {
+    if (!storyId || !chapterId) return;
+    const data = loadMajorChoices(storyId);
+    let changed = false;
+    Object.keys(data).forEach(nodeId => {
+        const rec = data[nodeId];
+        if (!rec || rec.done) return;
+        if ((rec.unlockAt || rec.chapter) === chapterId) { rec.done = true; changed = true; }
+    });
+    if (changed) saveMajorChoices(storyId, data);
+}
+
 function showChoices(eds, branchNode) {
     clearTimeout(autoT);
     clearTimeout(skipT);
@@ -3495,7 +3607,13 @@ function showChoices(eds, branchNode) {
         return true;
     });
 
-    if (validEds.length === 0) {
+    // 重大分支：已选分支未走完前，其他选项锁定
+    const isMajor = !!branchNode.major;
+    const majorRec = isMajor ? (loadMajorChoices(playStoryId)[branchNode.id] || null) : null;
+    const lockedIdx = (majorRec && !majorRec.done) ? majorRec.choice : -1;
+    const hasUnlocked = lockedIdx < 0 || validEds.some(ed => ed.branchIndex === lockedIdx);
+
+    if (validEds.length === 0 || !hasUnlocked) {
         document.getElementById('textbox-container').style.display = 'block';
         document.getElementById('char-name').style.display = 'none';
         document.getElementById('dialogue-text').innerText = "【你似乎缺少了某些关键的线索，无法做出选择。请检查剧情变量或联系作者。】";
@@ -3508,10 +3626,24 @@ function showChoices(eds, branchNode) {
         const btn = document.createElement('button');
         btn.className = 'choice-btn';
         const opt = branchNode.options[ed.branchIndex];
+
+        if (lockedIdx >= 0 && ed.branchIndex !== lockedIdx) {
+            btn.classList.add('choice-locked');
+            btn.disabled = true;
+            btn.innerText = (opt.text || '选项') + '（未解锁）';
+            c.appendChild(btn);
+            return;
+        }
+
         btn.innerText = opt.text;
 
         btn.onclick = () => {
             if (!window._isPreview) {
+                if (isMajor) {
+                    const d = loadMajorChoices(playStoryId);
+                    d[branchNode.id] = { choice: ed.branchIndex, chapter: playChap.id, unlockAt: branchNode.majorUnlockAt || '', done: false };
+                    saveMajorChoices(playStoryId, d);
+                }
                 const history = getBranchHistory(playStoryId);
                 history.push({
                     chapterId: playChap.id,
@@ -3543,6 +3675,17 @@ function showChoices(eds, branchNode) {
         };
         c.appendChild(btn);
     });
+
+    if (lockedIdx >= 0) {
+        const note = document.createElement('div');
+        note.className = 'choice-note';
+        const story = getStories().find(s => s.id === playStoryId) || {};
+        const atCh = (story.chapters || []).find(c => c.id === majorRec.unlockAt);
+        note.innerText = atCh
+            ? `其余选项暂时锁定：先让当前分支走到《${atCh.title || '指定章节'}》的结尾。`
+            : '其余选项暂时锁定：先让当前分支走到本章结尾。';
+        c.appendChild(note);
+    }
     c.style.display = 'flex';
 }
 
@@ -3570,6 +3713,7 @@ function showChapterEnd(t) {
     document.getElementById('textbox-container').style.display = 'none';
     const ov = document.getElementById('chapter-end-overlay'), c = document.getElementById('end-content-area');
     if (playChap && !window._isPreview) {
+        completeMajorChoices(playStoryId, playChap.id);
         let rh = [];
         try { rh = JSON.parse(safeGetLocal('vn_read_history') || '[]'); } catch(e){}
         if (!rh.includes(playChap.id)) { rh.push(playChap.id); safeSetLocal('vn_read_history', JSON.stringify(rh)); }
