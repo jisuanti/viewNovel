@@ -3370,8 +3370,9 @@ function processNode() {
 
     if (n.type === 'effect') {
         const dur = Number.isFinite(Number(n.dur)) ? Math.min(3, Math.max(0.1, Number(n.dur))) : 0.4;
+        // 特效一触发就推进剧情：白光一闪的同时下一句已经出现，不用等动画播完
         playScreenFx(n.fx, dur);
-        setTimeout(() => nextNode(), Math.round(dur * 1000));
+        nextNode();
         return;
     }
 
